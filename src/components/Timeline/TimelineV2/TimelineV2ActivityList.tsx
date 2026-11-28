@@ -1,4 +1,4 @@
-import { Baby as BabyIcon, History, Timer } from 'lucide-react';
+import { Baby as BabyIcon, Clock, History, Timer } from 'lucide-react';
 import { Fragment, useRef, useMemo, useState, useEffect } from 'react';
 import { ActivityType, TimelineActivityListProps } from '../types';
 import { getActivityIcon, getActivityStyle, getActivityDescription, getActivityTime, formatWeightDisplay, feedQualityLabel, matchesFilterType } from '../utils';
@@ -277,11 +277,11 @@ const TimelineV2ActivityList = ({
   const renderGroups = useMemo(() => {
     const emitted = new Set<string>();
     const groups = groupedActivities.map((group) => {
-      const items: { key: string; sessionRows: ActivityType[] | null; activity: ActivityType | null; dividerGap?: string; isPreviousEntry?: boolean }[] = [];
+      const items: { key: string; sessionRows: ActivityType[] | null; activity: ActivityType | null; dividerGap?: string; isPreviousEntry?: boolean; isNowDivider?: boolean }[] = [];
       for (const activity of group.activities) {
         if (emitted.has(activity.id)) continue;
         const session = sessionByRowId.get(activity.id);
-        let item: { key: string; sessionRows: ActivityType[] | null; activity: ActivityType | null; dividerGap?: string; isPreviousEntry?: boolean };
+        let item: { key: string; sessionRows: ActivityType[] | null; activity: ActivityType | null; dividerGap?: string; isPreviousEntry?: boolean; isNowDivider?: boolean };
         if (session) {
           const rows = [...session.rows]
             .sort((a, b) => new Date(getActivityTime(b as unknown as ActivityType)).getTime() - new Date(getActivityTime(a as unknown as ActivityType)).getTime())
@@ -361,7 +361,10 @@ const TimelineV2ActivityList = ({
       const rows = firstItem ? (firstItem.sessionRows ?? (firstItem.activity ? [firstItem.activity] : [])) : [];
       const newestEndTs = rows.length > 0 ? rows.reduce((max, r) => Math.max(max, entryEndMs(r)), -Infinity) : null;
       const sinceNowSec = gapToNowSeconds(newestEndTs, now.getTime(), selectedDate);
-      if (firstItem && sinceNowSec != null) firstItem.dividerGap = formatDurationWords(sinceNowSec);
+      if (firstItem && sinceNowSec != null) {
+        firstItem.dividerGap = formatDurationWords(sinceNowSec);
+        firstItem.isNowDivider = true;
+      }
     }
     return groups;
   }, [groupedActivities, sessionByRowId, dividerGapById, otherGapById, activeFilter, firstOfDayGap, now, selectedDate]);
@@ -816,6 +819,12 @@ const TimelineV2ActivityList = ({
                       <div className="space-y-0 pb-4">
                         {group.items.map((item, itemIndex) => (
                           <Fragment key={item.key}>
+                            {item.isNowDivider && (
+                              <div className="timeline-now-marker">
+                                <Clock className="h-3 w-3" aria-hidden="true" />
+                                {t('now')}
+                              </div>
+                            )}
                             {item.dividerGap && (
                               <div className="timeline-gap-divider" aria-hidden="true">
                                 <span className="timeline-gap-divider-line" />

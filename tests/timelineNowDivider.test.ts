@@ -92,11 +92,17 @@ describe('TimelineV2ActivityList now-divider', () => {
     const html = renderList(activities, TODAY);
     // 15:00 - 13:00 = 2h since the last entry; no between-entry dividers without a filter
     expect(gapValues(html)).toEqual(['2h 0m']);
-    // the divider renders above the newest entry (1:00 PM), not between the entries
+    // the "now" hint renders as its own marker above the divider, not inside it
+    expect(html).toContain('timeline-now-marker');
+    expect(html).toMatch(/timeline-now-marker"[\s\S]*?now<\/div>/);
+    expect(html).not.toContain('timeline-feed-now');
+    const iMarker = html.indexOf('timeline-now-marker');
     const iGap = html.indexOf('2h 0m');
     const iNew = html.indexOf('1:00 PM');
     expect(iNew).toBeGreaterThan(-1);
     expect(iGap).toBeGreaterThan(-1);
+    expect(iMarker).toBeGreaterThan(-1);
+    expect(iMarker).toBeLessThan(iGap);
     expect(iGap).toBeLessThan(iNew);
   });
 
@@ -109,6 +115,7 @@ describe('TimelineV2ActivityList now-divider', () => {
     const html = renderList(activities, TODAY);
     // feed ended 13:10 -> 15:00 - 13:10 = 1h 50m
     expect(gapValues(html)).toEqual(['1h 50m']);
+    expect(html).toContain('timeline-now-marker');
   });
 
   it('coexists with the between-entry dividers when a filter is active', () => {
@@ -121,6 +128,9 @@ describe('TimelineV2ActivityList now-divider', () => {
     const html = renderList(activities, TODAY, 'feed');
     // newest first: now-divider above f2 (2h 0m), between-entry divider above f1 (3h 0m)
     expect(gapValues(html)).toEqual(['2h 0m', '3h 0m']);
+    // exactly one now-marker (above the top divider), the between-entry divider has none
+    expect(html.match(/timeline-now-marker/g)).toHaveLength(1);
+    expect(html).not.toContain('timeline-feed-now');
   });
 
   it('shows no now-divider when viewing a past day', () => {
@@ -129,6 +139,7 @@ describe('TimelineV2ActivityList now-divider', () => {
     const activities = [feed('f1', 'BOTTLE', '2026-11-27T13:00:00')];
     const html = renderList(activities, new Date('2026-11-27T12:00:00'));
     expect(gapValues(html)).toEqual([]);
+    expect(html).not.toContain('timeline-now-marker');
   });
 
   it('shows no now-divider when the last entry lies in the future', () => {
@@ -137,5 +148,6 @@ describe('TimelineV2ActivityList now-divider', () => {
     const activities = [feed('f1', 'BOTTLE', '2026-11-28T16:00:00')];
     const html = renderList(activities, TODAY);
     expect(gapValues(html)).toEqual([]);
+    expect(html).not.toContain('timeline-now-marker');
   });
 });
