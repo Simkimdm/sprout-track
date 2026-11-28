@@ -193,6 +193,11 @@ describe('formatDurationLabel', () => {
     expect(formatDurationLabel(121, t)).toBe('2 hours 1 minute');
     expect(formatDurationLabel(5, t)).toBe('5 minutes');
   });
+  it('speaks days once the duration reaches 24 h', () => {
+    expect(formatDurationLabel(1440, t)).toBe('1 day 0 minutes');
+    expect(formatDurationLabel(1530, t)).toBe('1 day 1 hour 30 minutes');
+    expect(formatDurationLabel(2940, t)).toBe('2 days 1 hour 0 minutes');
+  });
 });
 
 describe('computeLatestStatus — next medicine due (per-medicine timer)', () => {
