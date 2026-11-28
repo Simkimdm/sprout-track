@@ -2,7 +2,7 @@ import { Baby as BabyIcon, History, Timer } from 'lucide-react';
 import { Fragment, useRef, useMemo, useState, useEffect } from 'react';
 import { ActivityType, TimelineActivityListProps } from '../types';
 import { getActivityIcon, getActivityStyle, getActivityDescription, getActivityTime, formatWeightDisplay, feedQualityLabel, matchesFilterType } from '../utils';
-import { groupBreastFeedSessions, buildGapMap, buildGapDividerMap, feedSessionGroupingToleranceMs, formatDurationWords, BreastFeedSession, FeedGapRow, FeedGapInfo } from '@/src/utils/feedSessionUtils';
+import { groupBreastFeedSessions, buildGapMap, buildGapDividerMap, feedSessionGroupingToleranceMs, formatDurationWords, gapToNowSeconds, BreastFeedSession, FeedGapRow, FeedGapInfo } from '@/src/utils/feedSessionUtils';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Label } from '@/src/components/ui/label';
 import { useLocalization } from '@/src/context/localization';
@@ -353,8 +353,18 @@ const TimelineV2ActivityList = ({
         lastItem.dividerGap = formatDurationWords(firstOfDayGap.gapSeconds);
       }
     }
+    // The newest entry (top of the list) gets a divider with the elapsed time since that
+    // entry ended — the "now" counterpart of the between-entry dividers. End-anchored
+    // like them, and only shown when the viewed day is today.
+    if (groups.length > 0) {
+      const firstItem = groups[0].items[0];
+      const rows = firstItem ? (firstItem.sessionRows ?? (firstItem.activity ? [firstItem.activity] : [])) : [];
+      const newestEndTs = rows.length > 0 ? rows.reduce((max, r) => Math.max(max, entryEndMs(r)), -Infinity) : null;
+      const sinceNowSec = gapToNowSeconds(newestEndTs, now.getTime(), selectedDate);
+      if (firstItem && sinceNowSec != null) firstItem.dividerGap = formatDurationWords(sinceNowSec);
+    }
     return groups;
-  }, [groupedActivities, sessionByRowId, dividerGapById, otherGapById, activeFilter, firstOfDayGap]);
+  }, [groupedActivities, sessionByRowId, dividerGapById, otherGapById, activeFilter, firstOfDayGap, now, selectedDate]);
 
   // Render one timeline event row (also used for each row of a grouped L+R session)
   const renderActivity = (activity: ActivityType, groupIndex: number, activityIndex: number, isPreviousEntry = false) => {

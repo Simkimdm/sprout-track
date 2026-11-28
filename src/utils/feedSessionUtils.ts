@@ -434,3 +434,23 @@ export function buildGapDividerMap(
   }
   return result;
 }
+
+/**
+ * Elapsed seconds from the END of the newest entry to `nowTs` — the gap shown by the
+ * divider above the last (top) entry of the timeline. End-anchored like the
+ * between-entry dividers, so an entry's own duration counts as part of the entry,
+ * not as gap. Returns null when there is nothing to show: no entry, the viewed day
+ * is not today, or the entry still lies in the future.
+ */
+export function gapToNowSeconds(
+  newestEndTs: number | null,
+  nowTs: number,
+  viewedDate?: Date | null
+): number | null {
+  if (newestEndTs == null) return null;
+  const now = new Date(nowTs);
+  const viewed = viewedDate ?? now;
+  if (viewed.toDateString() !== now.toDateString()) return null;
+  const gapSeconds = (nowTs - newestEndTs) / 1000;
+  return gapSeconds > 0 ? gapSeconds : null;
+}
