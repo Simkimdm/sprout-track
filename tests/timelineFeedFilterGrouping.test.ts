@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 import { renderToString } from 'react-dom/server';
 
@@ -83,6 +83,16 @@ const renderList = (activeFilter: 'feed' | null, feedTimerFrom?: string, history
     })
   );
 
+// fixed clock so the now-divider (gap from the newest entry to now) is deterministic:
+// now = 2026-07-22 18:00 local, so the now-gap is 18:00 minus the newest entry's end
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-07-22T18:00:00'));
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('TimelineV2ActivityList filtered feed view', () => {
   it('brackets a linked L+R session and shows the combined +/- x:yy gap when a filter is active', () => {
     const html = renderList('feed', 'end');
@@ -95,13 +105,14 @@ describe('TimelineV2ActivityList filtered feed view', () => {
     expect([...html.matchAll(/timeline-feed-duration">[\s\S]*?>([\dhms ]+)</g)].map(m => m[1].trim())).toEqual(['6m', '8m']);
     expect(html).not.toContain('Left Side • 8m');
     // suffix = gap only (duration is visible via start-end): session anchor 2:00 after 08:00; bottle 3:01 after session end 10:14
-    expect(gapValues(html)).toEqual(['3h 1m', '2h 0m']);
+    // now-divider above the newest entry (b2 13:15 -> now 18:00 = 4h 45m) comes first
+    expect(gapValues(html)).toEqual(['4h 45m', '3h 1m', '2h 0m']);
   });
 
   it("anchors the gap at the previous feeding start when feedTimerFrom is 'start'", () => {
     const html = renderList('feed', 'start');
     // next bottle measured from session start 10:00 -> gap 3:15
-    expect(gapValues(html)).toEqual(['3h 1m', '2h 0m']);
+    expect(gapValues(html)).toEqual(['4h 45m', '3h 1m', '2h 0m']);
   });
 
   it('measures the first entry of a day against the last feeding of the previous day', () => {
@@ -115,8 +126,8 @@ describe('TimelineV2ActivityList filtered feed view', () => {
         gapById: computeGapById(dayFeeds, history, 'start'), dividerGapById: computeDividerGapById(dayFeeds, history),
       })
     );
-    // 22:00 -> 06:00 = 8h gap, no duration on a bottle
-    expect(gapValues(html)).toEqual(['8h 0m']);
+    // 22:00 -> 06:00 = 8h gap, no duration on a bottle; now-divider above f1 (06:00 -> 18:00 = 12h)
+    expect(gapValues(html)).toEqual(['12h 0m', '8h 0m']);
   });
 
   it('shows +0:00-based value for the very first feeding when no history exists', () => {
@@ -129,7 +140,8 @@ describe('TimelineV2ActivityList filtered feed view', () => {
         gapById: computeGapById(dayFeeds, [], 'start'), dividerGapById: computeDividerGapById(dayFeeds, []),
       })
     );
-    expect(gapValues(html)).toEqual([]);
+    // no history -> only the now-divider above f1 (06:00 -> 18:00 = 12h)
+    expect(gapValues(html)).toEqual(['12h 0m']);
   });
 
   it('shows the same (x:yy) gap+duration suffix for sleep entries when filtered', () => {
@@ -146,7 +158,8 @@ describe('TimelineV2ActivityList filtered feed view', () => {
       })
     );
     // s2: gap from s1 end (11:00) to 14:00 = 3h -> (3:00); s1 is first of day -> (0:00)
-    expect(gapValues(html)).toEqual(['3h 0m']);
+    // now-divider above s2 (end 15:30 -> 18:00 = 2h 30m) comes first
+    expect(gapValues(html)).toEqual(['2h 30m', '3h 0m']);
     // the gap divider sits between the two sleep entries (s2 newest first), not above s2
     const iNew = html.indexOf('2:00 PM');
     const iGap = html.indexOf('3h 0m');
@@ -170,7 +183,8 @@ describe('TimelineV2ActivityList filtered feed view', () => {
       })
     );
     expect([...html.matchAll(/timeline-feed-duration">[\s\S]*?>([\dhms ]+)</g)].map(m => m[1].trim())).toEqual(['21m']);
-    expect(gapValues(html)).toEqual([]);
+    // only the now-divider above s1 (end 10:21 -> 18:00 = 7h 39m)
+    expect(gapValues(html)).toEqual(['7h 39m']);
   });
 
   it('shows a live end time range for an ongoing sleep (no endTime)', () => {
@@ -203,7 +217,8 @@ describe('TimelineV2ActivityList filtered feed view', () => {
       })
     );
     // start-anchored gap between the two diapers: 10:00 -> 12:30 = 2h 30m; first entry: none
-    expect(gapValues(html)).toEqual(['2h 30m']);
+    // now-divider above d2 (12:30 -> 18:00 = 5h 30m) comes first
+    expect(gapValues(html)).toEqual(['5h 30m', '2h 30m']);
     // the divider renders BETWEEN the two entries (newest first), not above the first one
     const iNew = html.indexOf('12:30 PM');
     const iGap = html.indexOf('2h 30m');
@@ -231,7 +246,8 @@ describe('TimelineV2ActivityList filtered feed view', () => {
     );
     // the oldest diaper (10:00) keeps its between-entry divider to 12:30 (2h 30m);
     // the previous day's diaper (22:00) is rendered below the cross-midnight divider (12h)
-    expect(gapValues(html)).toEqual(['2h 30m', '12h 0m']);
+    // now-divider above d2 (12:30 -> 18:00 = 5h 30m) comes first
+    expect(gapValues(html)).toEqual(['5h 30m', '2h 30m', '12h 0m']);
     expect(html).toContain('timeline-previous-entry');
     const iNew = html.indexOf('12:30 PM');
     const iGapBetween = html.indexOf('2h 30m');
@@ -264,7 +280,8 @@ describe('TimelineV2ActivityList filtered feed view', () => {
       })
     );
     // 22:00 ( Vortag ) -> 10:00 = 12h gap on the first entry of the day
-    expect(gapValues(html)).toEqual(['12h 0m']);
+    // now-divider above d1 (10:00 -> 18:00 = 8h) comes first
+    expect(gapValues(html)).toEqual(['8h 0m', '12h 0m']);
   });
 
   it('shows the first sleep of the day with a divider to the last sleep of the previous day', () => {
@@ -283,13 +300,15 @@ describe('TimelineV2ActivityList filtered feed view', () => {
       })
     );
     // end-anchored: 10:00 minus previous sleep end 23:30 = 10h 30m
-    expect(gapValues(html)).toEqual(['10h 30m']);
+    // now-divider above s1 (end 11:00 -> 18:00 = 7h) comes first
+    expect(gapValues(html)).toEqual(['7h 0m', '10h 30m']);
   });
 
-  it('renders the session bracket without a filter, but no gap dividers', () => {
+  it('renders the session bracket without a filter — only the now-divider, no between-entry dividers', () => {
     const html = renderList(null);
     expect(html).toContain('timeline-feed-session');
-    expect(gapValues(html)).toEqual([]);
+    // unfiltered: no between-entry dividers, just the now-divider above b2 (13:15 -> 18:00 = 4h 45m)
+    expect(gapValues(html)).toEqual(['4h 45m']);
   });
 
   it('shows the first feed of the day with a divider to the previous feed of the previous day', () => {
@@ -316,7 +335,8 @@ describe('TimelineV2ActivityList filtered feed view', () => {
     );
     // oldest feed (08:00) keeps its between-entry divider to 14:00 (6h) and anchors the
     // cross-day gap at the previous feed (yesterday 23:00 -> 9h), not at the later sleep
-    expect(gapValues(html)).toEqual(['6h 0m', '9h 0m']);
+    // now-divider above f2 (14:00 -> 18:00 = 4h) comes first
+    expect(gapValues(html)).toEqual(['4h 0m', '6h 0m', '9h 0m']);
     // the previous feed (23:00) is rendered below the cross-day divider, dimmed, with its date
     expect(html).toContain('timeline-previous-entry');
     const iNew = html.indexOf('2:00 PM');
@@ -359,7 +379,8 @@ describe('TimelineV2ActivityList filtered feed view', () => {
     );
     // oldest diaper (today 10:00) keeps its between-entry divider (2h 30m) and anchors the
     // cross-day gap at the diaper from two days ago (20:00 -> 38h)
-    expect(gapValues(html)).toEqual(['2h 30m', '38h 0m']);
+    // now-divider above d2 (12:30 -> 18:00 = 5h 30m) comes first
+    expect(gapValues(html)).toEqual(['5h 30m', '2h 30m', '38h 0m']);
     // the deep-history diaper (two days ago, 20:00) is rendered below the cross-day divider, with its date
     expect(html).toContain('timeline-previous-entry');
     const iGapBetween = html.indexOf('2h 30m');
@@ -392,7 +413,8 @@ describe('TimelineV2ActivityList filtered feed view', () => {
       })
     );
     // end-anchored: 08:00 minus 23:10 = 8h 50m (not 9h start-to-start); previous feed rendered below the divider
-    expect(gapValues(html)).toEqual(['8h 50m']);
+    // now-divider above f1 (08:00 -> 18:00 = 10h) comes first
+    expect(gapValues(html)).toEqual(['10h 0m', '8h 50m']);
     expect(html).toContain('timeline-previous-entry');
     const iGap = html.indexOf('8h 50m');
     const iOld = html.indexOf('8:00 AM');
@@ -419,10 +441,12 @@ describe('TimelineV2ActivityList filtered feed view', () => {
         showPreviousEntry: false,
       })
     );
-    expect(gapValues(html)).toEqual(['12h 0m']);
+    // single entry: the now-divider (10:00 -> 18:00 = 8h) takes the top divider slot above d1,
+    // so the cross-day gap (12h) is not shown when the previous entry is not rendered
+    expect(gapValues(html)).toEqual(['8h 0m']);
     expect(html).not.toContain('timeline-previous-entry');
     expect(html).not.toContain('10:00 PM');
-    const iGap = html.indexOf('12h 0m');
+    const iGap = html.indexOf('8h 0m');
     const iOld = html.indexOf('10:00 AM');
     expect(iGap).toBeGreaterThan(-1);
     expect(iGap).toBeLessThan(iOld);
@@ -442,7 +466,8 @@ describe('TimelineV2ActivityList filtered feed view', () => {
         activeFilter: null, allActivities: acts, historyActivities: history, filterHistory: history,
       })
     );
-    expect(gapValues(html)).toEqual([]);
+    // unfiltered: no previous entry; only the now-divider above d1 (10:00 -> 18:00 = 8h)
+    expect(gapValues(html)).toEqual(['8h 0m']);
     expect(html).not.toContain('timeline-previous-entry');
   });
 
@@ -463,7 +488,8 @@ describe('TimelineV2ActivityList filtered feed view', () => {
       })
     );
     // all three dividers: 16:00-12:30 = 3h 30m, 12:30-10:00 = 2h 30m, 10:00-22:00(prev day) = 12h
-    expect(gapValues(html)).toEqual(['3h 30m', '2h 30m', '12h 0m']);
+    // plus the now-divider above d3 (16:00 -> 18:00 = 2h) first
+    expect(gapValues(html)).toEqual(['2h 0m', '3h 30m', '2h 30m', '12h 0m']);
     const i1 = html.indexOf('4:00 PM');
     const g1 = html.indexOf('3h 30m');
     const i2 = html.indexOf('12:30 PM');
@@ -497,12 +523,15 @@ describe('TimelineV2ActivityList filtered feed view', () => {
         activeFilter: null, allActivities: acts, filterHistory,
       })
     );
-    // without a filter there is no first-of-day divider and no previous entry rendered
-    expect(gapValues(html)).toEqual([]);
+    // without a filter there is no first-of-day divider and no previous entry rendered;
+    // only the now-divider above d2 (12:30 -> 18:00 = 5h 30m)
+    expect(gapValues(html)).toEqual(['5h 30m']);
     expect(html).not.toContain('timeline-previous-entry');
   });
 
   it('omits the date on the side of an overnight sleep that is today', () => {
+    // pin "today" to 2026-07-23 so the sleep below (ending 2026-07-23 00:12) has today on its end side
+    vi.setSystemTime(new Date('2026-07-23T18:00:00'));
     // end = today 00:12, start = yesterday 21:26
     const end = new Date(); end.setHours(0, 12, 0, 0);
     const start = new Date(end); start.setDate(start.getDate() - 1); start.setHours(21, 26, 0, 0);
@@ -523,6 +552,8 @@ describe('TimelineV2ActivityList filtered feed view', () => {
   });
 
   it('keeps both dates for an overnight sleep when neither side is today', () => {
+    // pin "today" to 2026-07-23 so neither side of the 07-21/07-22 sleep is today
+    vi.setSystemTime(new Date('2026-07-23T18:00:00'));
     const sleeps = [
       { id: 's1', babyId: 'b1', type: 'NIGHT', startTime: '2026-07-21T21:26:00.000Z', endTime: '2026-07-22T00:12:00.000Z', duration: 166 },
     ];
