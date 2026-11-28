@@ -348,6 +348,17 @@ html.dark .timeline-caretaker-badge {
   font-size: 0.6875rem; /* 11px */
 }
 
+/* "now" marker above the top divider: the top of the timeline is the current time */
+.timeline-now-marker {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.25rem;
+  margin: 0 0 0.125rem 2.375rem; /* aligned with the divider, indented past the icon */
+  color: #9ca3af; /* gray-400 */
+  font-size: 0.6875rem; /* 11px */
+}
+
 .timeline-gap-divider-line {
   flex: 1;
   height: 1px;
