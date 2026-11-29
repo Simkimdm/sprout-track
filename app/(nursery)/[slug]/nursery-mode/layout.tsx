@@ -9,6 +9,7 @@ import { BabyProvider } from '@/app/context/baby';
 import { ThemeProvider } from '@/src/context/theme';
 import { ToastProvider } from '@/src/components/ui/toast';
 import { PwaServiceWorker } from '@/src/components/PwaServiceWorker';
+import { OfflineIndicator } from '@/src/components/OfflineIndicator';
 
 const newsreader = Newsreader({
   subsets: ['latin'],
@@ -57,6 +58,7 @@ export default function NurseryLayout({
               <ThemeProvider>
                 <ToastProvider>
                   <PwaServiceWorker />
+                  <OfflineIndicator />
                   {children}
                 </ToastProvider>
               </ThemeProvider>

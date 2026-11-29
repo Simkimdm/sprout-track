@@ -2801,5 +2801,8 @@
   "Your payment was processed, but we encountered an issue activating your account. Please contact support or try logging out and back in.": "Ihre Zahlung wurde verarbeitet, aber beim Aktivieren Ihres Kontos ist ein Problem aufgetreten. Bitte kontaktieren Sie den Support oder versuchen Sie, sich ab- und wieder anzumelden.",
   "Your Personal PIN (6-10 digits)": "Ihre persönliche PIN (6-10 Ziffern)",
   "Your Personal Profile": "Ihr persönliches Profil",
-  "Zero “did anyone change him?” texts sent today.": "Null „Hat ihn schon jemand gewickelt?“-Nachrichten heute."
+  "Zero “did anyone change him?” texts sent today.": "Null „Hat ihn schon jemand gewickelt?“-Nachrichten heute.",
+  "You're offline": "Du bist offline",
+  "This page could not be loaded. Previously visited pages and data are still available, but new entries need an internet connection.": "Diese Seite konnte nicht geladen werden. Bereits besuchte Seiten und Daten sind weiterhin verfügbar, aber neue Einträge benötigen eine Internetverbindung.",
+  "Offline — cached data is shown. New entries need a connection.": "Offline – zwischengespeicherte Daten werden angezeigt. Neue Einträge benötigen eine Verbindung."
 }

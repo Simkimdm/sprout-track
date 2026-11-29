@@ -89,6 +89,36 @@ export function clearVapidCache(): void {
 }
 
 /**
+ * Extract the Next.js build id from the /_next/static/<buildId>/ script URLs
+ * in the server-rendered HTML.
+ */
+function getClientBuildId(): string | null {
+  if (typeof document === 'undefined') return null;
+  const scripts = document.querySelectorAll('script[src]');
+  for (const script of Array.from(scripts)) {
+    const match = (script.getAttribute('src') || '').match(/\/_next\/static\/([^/]+)\//);
+    if (match) return match[1];
+  }
+  return null;
+}
+
+/**
+ * Tell the service worker which build is running so it can version its
+ * runtime caches per deployment and purge outdated ones.
+ */
+export async function syncServiceWorkerCacheVersion(): Promise<void> {
+  if (!('serviceWorker' in navigator)) return;
+  const buildId = getClientBuildId();
+  if (!buildId) return;
+  try {
+    const registration = await navigator.serviceWorker.ready;
+    registration.active?.postMessage({ type: 'SET_CACHE_VERSION', version: buildId });
+  } catch (error) {
+    console.warn('Failed to sync service worker cache version:', error);
+  }
+}
+
+/**
  * Register service worker for PWA installability (lightweight, no activation wait)
  */
 export async function registerPwaServiceWorker(): Promise<void> {
@@ -110,6 +140,10 @@ export async function registerPwaServiceWorker(): Promise<void> {
       scope: '/',
       updateViaCache: 'none',
     });
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      void syncServiceWorkerCacheVersion();
+    });
+    await syncServiceWorkerCacheVersion();
   } catch (error) {
     console.warn('PWA service worker registration failed:', error);
   }
@@ -183,6 +217,7 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
       console.log('Service worker is ready (via navigator.serviceWorker.ready)');
     }
 
+    void syncServiceWorkerCacheVersion();
     return registration;
   } catch (error: any) {
     console.error('Service worker registration failed:', error);

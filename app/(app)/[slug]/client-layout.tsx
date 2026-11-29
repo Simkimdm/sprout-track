@@ -30,6 +30,7 @@ import { Loader2 } from 'lucide-react';
 import AccountExpirationBanner from '@/src/components/ui/account-expiration-banner';
 import NotificationSplashModal from '@/src/components/modals/NotificationSplashModal';
 import { PwaServiceWorker } from '@/src/components/PwaServiceWorker';
+import { OfflineIndicator } from '@/src/components/OfflineIndicator';
 import { checkPushSupport, checkSubscriptionStatus } from '@/src/lib/notifications/client';
 import { cacheDefaultBottleUnit } from '@/src/utils/defaultBottleUnit';
 import {
@@ -1095,6 +1096,7 @@ export default function AppLayout({
             <ThemeProvider>
               <ToastProvider>
                 <PwaServiceWorker />
+                <OfflineIndicator />
                 <DynamicTitle />
                 <AppContent>{children}</AppContent>
               </ToastProvider>

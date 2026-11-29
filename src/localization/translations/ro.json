@@ -2801,5 +2801,8 @@
   "Your payment was processed, but we encountered an issue activating your account. Please contact support or try logging out and back in.": "Plata dvs. a fost procesată, dar am întâmpinat o problemă la activarea contului. Vă rugăm să contactați asistența sau să încercați să vă deconectați și să vă reconectați.",
   "Your Personal PIN (6-10 digits)": "PIN-ul dvs. personal (6-10 cifre)",
   "Your Personal Profile": "Profilul dvs. personal",
-  "Zero “did anyone change him?” texts sent today.": "Zero mesaje de tipul „i-a schimbat cineva scutecul?” trimise azi."
+  "Zero “did anyone change him?” texts sent today.": "Zero mesaje de tipul „i-a schimbat cineva scutecul?” trimise azi.",
+  "You're offline": "Offline",
+  "This page could not be loaded. Previously visited pages and data are still available, but new entries need an internet connection.": "Această pagină nu a putut fi încărcată. Paginile și datele vizitate anterior sunt în continuare disponibile, dar intrările noi necesită o conexiune la internet.",
+  "Offline — cached data is shown. New entries need a connection.": "Offline — sunt afișate datele din cache. Intrările noi necesită o conexiune."
 }

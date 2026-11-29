@@ -32,9 +32,27 @@ The PWA manifest is generated dynamically per family so that "Add to Home Screen
 
 **File:** `public/sw.js`
 
-The service worker handles push notification display and click behavior. It is minimal — focused on notifications rather than offline caching.
+The service worker provides offline support (app shell, pages, API reads, media) and handles push notification display and click behavior.
 
 Registration is gated by `shouldRegisterServiceWorker()` (`src/utils/native-app.ts`): it requires service worker support, a secure context, **and** that the app is not running inside the native shell. Inside the shell there is nothing to install and native push does not route through the service worker.
+
+### Offline Caching
+
+All caching is same-origin only; non-GET requests (mutations) and cross-origin requests always go to the network. Successful `200` responses are cached unless marked `Cache-Control: no-store` (e.g. session endpoints stay uncached).
+
+| Request type | Strategy | Cache |
+|---|---|---|
+| `/_next/static/*` (hashed build assets) | Cache-first (immutable) | `st-<version>-static` |
+| Page navigations | Network-first → cached page → precached `/offline` fallback page | `st-<version>-pages` |
+| Media (`destination` image/video/audio/font or media file extension, incl. `<img>` photo files under `/api/photos/file/*`) | Cache-first | `st-<version>-media` |
+| `GET /api/*` | Network-first → cached response → structured `503 { offline: true }` | `st-<version>-api` |
+| Other same-origin GET (icons, videos, manifest, …) | Stale-while-revalidate | `st-<version>-assets` |
+
+The offline fallback page lives at `app/offline/page.tsx` and is precached into the unversioned `st-shell` cache on install.
+
+**Cache versioning:** the app extracts its Next.js build id from the `/_next/static/<buildId>/` script URLs and posts it to the worker (`SET_CACHE_VERSION` message, see `syncServiceWorkerCacheVersion()` in `src/lib/notifications/client.ts`). Runtime caches are named with that build id, so every deployment starts with fresh caches and outdated ones are purged on install/activate/message. Until the first message arrives the fallback version `v1` is used. Tests: `tests/service-worker.test.ts`.
+
+**Offline writes:** mutations are not queued — while offline they fail and the app shows its normal error state; the `OfflineIndicator` component (`src/components/OfflineIndicator/`, mounted in the app and nursery layouts) tells the user that cached data is shown and new entries need a connection.
 
 ### Push Event Handling
 When a push notification arrives:
@@ -50,7 +68,7 @@ When a user clicks a notification:
 4. If not open: opens a new window to the app
 
 ### Service Worker Updates
-Supports `skip-waiting` for immediate activation of updated service workers.
+Supports `skip-waiting` for immediate activation of updated service workers. Registrations use `updateViaCache: 'none'` so `sw.js` updates are always checked.
 
 ## Push Notification Architecture
 
