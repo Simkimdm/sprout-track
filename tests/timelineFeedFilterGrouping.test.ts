@@ -63,7 +63,7 @@ const activities = [
 
 // gap values as rendered inside the timeline-feed-gap span (word format, no parens)
 const gapValues = (html: string) =>
-  [...html.matchAll(/timeline-feed-gap">[\s\S]*?>([\dhms ]+)<\/span>/g)].map(m => m[1].trim());
+  [...html.matchAll(/timeline-feed-gap">[\s\S]*?>([\dhms d]+)<\/span>/g)].map(m => m[1].trim());
 
 const renderList = (activeFilter: 'feed' | null, feedTimerFrom?: string, historyActivities?: any[]) =>
   renderToString(
@@ -358,12 +358,12 @@ describe('TimelineV2ActivityList filtered feed view', () => {
       })
     );
     // oldest diaper (today 10:00) keeps its between-entry divider (2h 30m) and anchors the
-    // cross-day gap at the diaper from two days ago (20:00 -> 38h)
-    expect(gapValues(html)).toEqual(['2h 30m', '38h 0m']);
+    // cross-day gap at the diaper from two days ago (20:00 -> 38h = 1d 14h)
+    expect(gapValues(html)).toEqual(['2h 30m', '1d 14h']);
     // the deep-history diaper (two days ago, 20:00) is rendered below the cross-day divider, with its date
     expect(html).toContain('timeline-previous-entry');
     const iGapBetween = html.indexOf('2h 30m');
-    const iGap = html.indexOf('38h 0m');
+    const iGap = html.indexOf('1d 14h');
     const iOld = html.indexOf('10:00 AM');
     const iPrev = html.indexOf('Jul 20 8:00 PM');
     expect(iGapBetween).toBeGreaterThan(-1);
