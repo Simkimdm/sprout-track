@@ -2804,5 +2804,7 @@
   "Zero “did anyone change him?” texts sent today.": "आज “क्या किसी ने उसका डायपर बदला?” वाला एक भी मैसेज नहीं भेजा गया।",
   "You're offline": "ऑफ़लाइन",
   "This page could not be loaded. Previously visited pages and data are still available, but new entries need an internet connection.": "यह पेज लोड नहीं हो सका। पहले देखे गए पेज और डेटा अभी बी उपलब्ध हैं, लेकिन नई प्रविष्टियां के लिए इंटरनेट कनेक्शन चाहिए।",
-  "Offline — cached data is shown. New entries need a connection.": "ऑफ़लाइन — कैश किया गया डेटा दिखाया जा रहा है। नई प्रविष्टियां के लिए कनेक्शन चाहिए।"
+  "Offline — new entries are queued and sync automatically when you're back online.": "ऑफ़लाइन — nayi entries queue mein rakhi jati hain; jaise hi aap wapas online aate hain, ve svayam sync ho jati hain.",
+  "Changes pending — they sync automatically when you're back online.": "parivartan intezar mein hain — jaise hi aap wapas online aate hain, ve svayam sync ho jati hain.",
+  "Some changes could not be synced (e.g. another user started an activity for this baby). Please review them.": "kuchh parivartan sync nahi ho sake (udaharan: kisi anya upyogakarta ne is bache ke liye aktiviti shuru ki). kripya unka review karein."
 }

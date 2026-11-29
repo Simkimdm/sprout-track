@@ -2804,5 +2804,7 @@
   "Zero “did anyone change him?” texts sent today.": "Zero “did anyone change him?” texts sent today.",
   "You're offline": "You're offline",
   "This page could not be loaded. Previously visited pages and data are still available, but new entries need an internet connection.": "This page could not be loaded. Previously visited pages and data are still available, but new entries need an internet connection.",
-  "Offline — cached data is shown. New entries need a connection.": "Offline — cached data is shown. New entries need a connection."
+  "Offline — new entries are queued and sync automatically when you're back online.": "Offline — new entries are queued and sync automatically when you're back online.",
+  "Changes pending — they sync automatically when you're back online.": "Changes pending — they sync automatically when you're back online.",
+  "Some changes could not be synced (e.g. another user started an activity for this baby). Please review them.": "Some changes could not be synced (e.g. another user started an activity for this baby). Please review them."
 }

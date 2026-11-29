@@ -31,3 +31,18 @@ model ApiLog {
   @@index([path])
   @@map("api_logs")
 }
+
+// Processed mutation idempotency keys (offline outbox replays).
+// The service worker tags every queued request with an Idempotency-Key header;
+// the first processing stores the response here so a replay (e.g. after a
+// crash between server processing and outbox deletion) returns the original
+// response instead of creating a duplicate entry.
+model IdempotencyKey {
+  key       String   @id
+  status    Int
+  body      String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("idempotency_keys")
+}

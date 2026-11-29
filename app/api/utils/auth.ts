@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { logApiCall, getClientInfo } from './api-logger';
 import { setupTokenMayTarget } from './setup-token-scope';
+import { getIdempotentResponse, storeIdempotentResponse } from './idempotency';
 
 // Secret key for JWT signing - always sourced from the environment.
 // Using a getter function to always read the latest value from process.env
@@ -649,7 +650,7 @@ export function withAccountOwner<T>(
 export function withAuthContext<T>(
   handler: (req: NextRequest, authContext: AuthResult) => Promise<NextResponse<ApiResponse<T>>>
 ) {
-  return async (req: NextRequest): Promise<NextResponse<ApiResponse<T | null>>> => {
+  const handlerWithAuth = async (req: NextRequest): Promise<NextResponse<ApiResponse<T | null>>> => {
     const authResult = await getAuthenticatedUser(req);
     
     if (!authResult.authenticated) {
@@ -791,6 +792,24 @@ export function withAuthContext<T>(
     // All caretakers (including system ones) should maintain their ID for proper authorization
     
     return handler(req, authResult);
+  };
+
+  // Offline outbox replays tag mutations with an Idempotency-Key header so a
+  // replayed request returns the original response instead of writing twice.
+  return async (req: NextRequest): Promise<NextResponse<ApiResponse<T | null>>> => {
+    const idempotencyKey = req.method !== 'GET' ? req.headers.get('idempotency-key') : null;
+    if (!idempotencyKey) {
+      return handlerWithAuth(req);
+    }
+    const cached = await getIdempotentResponse(idempotencyKey);
+    if (cached) {
+      return NextResponse.json(cached.body as ApiResponse<T | null>, { status: cached.status });
+    }
+    const response = await handlerWithAuth(req);
+    if (response.status >= 200 && response.status < 300) {
+      await storeIdempotentResponse(idempotencyKey, response);
+    }
+    return response;
   };
 }
 

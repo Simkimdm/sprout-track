@@ -2804,5 +2804,7 @@
   "Zero “did anyone change him?” texts sent today.": "Nul „heeft iemand hem al verschoond?”-berichtjes vandaag verstuurd.",
   "You're offline": "Offline",
   "This page could not be loaded. Previously visited pages and data are still available, but new entries need an internet connection.": "Deze pagina kon niet worden geladen. Eerder bezochte pagina's en gegevens zijn nog beschikbaar, maar nieuwe entries vereisen een internetverbinding.",
-  "Offline — cached data is shown. New entries need a connection.": "Offline — gecachte gegevens worden weergegeven. Nieuwe entries vereisen een verbinding."
+  "Offline — new entries are queued and sync automatically when you're back online.": "Offline — nieuwe entries worden in de wachtrij gezet en automatisch gesynchroniseerd zodra je weer online bent.",
+  "Changes pending — they sync automatically when you're back online.": "Wijzigingen in behandeling — ze worden automatisch gesynchroniseerd zodra je weer online bent.",
+  "Some changes could not be synced (e.g. another user started an activity for this baby). Please review them.": "Sommige wijzigingen konden niet worden gesynchroniseerd (bijv. een andere gebruiker startte een activiteit voor deze baby). Controleer ze."
 }

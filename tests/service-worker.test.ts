@@ -4,6 +4,7 @@ import path from 'path';
 
 const swSource = fs.readFileSync(path.join(process.cwd(), 'public', 'sw.js'), 'utf8');
 const ORIGIN = 'https://sprout-track.test';
+const SYNC_TAG = 'sprout-track-outbox-sync';
 
 type Listener = (event: any) => void;
 
@@ -13,23 +14,85 @@ function makeResponse(body: string, init: ResponseInit = {}): Response {
   return res;
 }
 
-function req(
-  url: string,
-  init: { method?: string; mode?: string; destination?: string } = {}
-): Request {
-  return {
+interface FakeReqInit {
+  method?: string;
+  mode?: string;
+  destination?: string;
+  body?: string;
+  headers?: Record<string, string>;
+}
+
+function req(url: string, init: FakeReqInit = {}): any {
+  const headers = new Headers(init.headers ?? {});
+  const body = init.body ?? '';
+  const self: any = {
     url,
     method: init.method ?? 'GET',
     mode: init.mode ?? 'cors',
     destination: init.destination ?? '',
-    headers: new Headers(),
-  } as unknown as Request;
+    headers,
+    clone: () => req(url, init),
+    text: async () => body,
+    arrayBuffer: async () => new TextEncoder().encode(body).buffer,
+  };
+  return self;
+}
+
+function createIndexedDBMock() {
+  const dbs = new Map<string, any[]>();
+  let autoId = 1;
+
+  function makeDb(name: string) {
+    return {
+      objectStoreNames: { contains: () => true },
+      createObjectStore: () => {},
+      transaction: () => {
+        const rows = dbs.get(name)!;
+        const tx: any = {};
+        tx.objectStore = () => ({
+          add: (entry: any) => {
+            entry.id = autoId++;
+            rows.push(entry);
+            return { result: entry.id };
+          },
+          put: (entry: any) => {
+            const i = rows.findIndex((r) => r.id === entry.id);
+            if (i >= 0) rows[i] = entry;
+            else rows.push(entry);
+            return { result: entry.id };
+          },
+          delete: (id: number) => {
+            const i = rows.findIndex((r) => r.id === id);
+            if (i >= 0) rows.splice(i, 1);
+            return { result: undefined };
+          },
+          getAll: () => ({ result: rows.map((r) => ({ ...r })) }),
+        });
+        setTimeout(() => tx.oncomplete && tx.oncomplete(), 0);
+        return tx;
+      },
+      close: () => {},
+    };
+  }
+
+  return {
+    open: (name: string) => {
+      if (!dbs.has(name)) dbs.set(name, []);
+      const request: any = {};
+      setTimeout(() => {
+        request.result = makeDb(name);
+        request.onsuccess && request.onsuccess();
+      }, 0);
+      return request;
+    },
+    __rows: (name: string) => dbs.get(name) ?? [],
+  };
 }
 
 function createHarness() {
   const listeners: Record<string, Listener[]> = {};
   const store = new Map<string, Map<string, Response>>();
-  const keyOf = (r: unknown) => (typeof r === 'string' ? r : (r as Request).url);
+  const keyOf = (r: unknown) => (typeof r === 'string' ? r : (r as any).url);
 
   const makeCache = (name: string) => {
     const map = store.get(name)!;
@@ -59,23 +122,29 @@ function createHarness() {
     },
   };
 
+  const clientMocks = [{ postMessage: vi.fn() }, { postMessage: vi.fn() }];
+  const syncRegister = vi.fn(() => Promise.resolve());
   const selfMock: any = {
     location: { origin: ORIGIN },
     addEventListener: (type: string, fn: Listener) => {
       (listeners[type] ||= []).push(fn);
     },
     skipWaiting: vi.fn(async () => {}),
-    clients: { claim: vi.fn(async () => {}) },
-    registration: { showNotification: vi.fn(async () => {}) },
+    clients: {
+      claim: vi.fn(async () => {}),
+      matchAll: vi.fn(async () => clientMocks),
+    },
+    registration: {
+      showNotification: vi.fn(async () => {}),
+      sync: { register: syncRegister },
+    },
   };
-  const clientsMock = {
-    matchAll: vi.fn(async () => []),
-    openWindow: vi.fn(async () => {}),
-  };
+  const clientsMock = selfMock.clients;
   const fetchMock = vi.fn();
+  const idbMock = createIndexedDBMock();
 
-  const run = new Function('self', 'caches', 'fetch', 'clients', 'console', swSource);
-  run(selfMock, cachesMock, fetchMock, clientsMock, console);
+  const run = new Function('self', 'caches', 'fetch', 'clients', 'indexedDB', 'console', swSource);
+  run(selfMock, cachesMock, fetchMock, clientsMock, idbMock, console);
 
   const fire = (type: string, event: any): Promise<unknown> | undefined => {
     let waited: Promise<unknown> | undefined;
@@ -85,7 +154,7 @@ function createHarness() {
     return waited;
   };
 
-  const fireFetch = async (request: Request): Promise<Response | undefined> => {
+  const fireFetch = async (request: any): Promise<Response | undefined> => {
     let responded: Promise<Response> | undefined;
     fire('fetch', {
       request,
@@ -96,7 +165,7 @@ function createHarness() {
     return responded ? await responded : undefined;
   };
 
-  return { listeners, store, selfMock, fetchMock, fire, fireFetch };
+  return { listeners, store, selfMock, fetchMock, fire, fireFetch, clientMocks, syncRegister, idbMock };
 }
 
 describe('service worker (public/sw.js)', () => {
@@ -106,16 +175,15 @@ describe('service worker (public/sw.js)', () => {
     h = createHarness();
   });
 
-  it('registers install, activate, fetch, message and push handlers', () => {
-    for (const type of ['install', 'activate', 'fetch', 'message', 'push', 'notificationclick']) {
+  it('registers install, activate, fetch, message, sync and push handlers', () => {
+    for (const type of ['install', 'activate', 'fetch', 'message', 'sync', 'push', 'notificationclick']) {
       expect(h.listeners[type]?.length, type).toBeGreaterThan(0);
     }
   });
 
   it('precaches the offline page into the shell cache on install and never fails when offline', async () => {
     h.fetchMock.mockRejectedValue(new Error('offline'));
-    const install = h.fire('install', {});
-    await install;
+    await h.fire('install', {});
     expect(h.selfMock.skipWaiting).toHaveBeenCalled();
     expect(h.store.has('st-shell')).toBe(true);
 
@@ -127,9 +195,9 @@ describe('service worker (public/sw.js)', () => {
     expect(h.store.get('st-shell')!.has('/manifest.json')).toBe(true);
   });
 
-  it('passes non-GET and cross-origin requests through untouched', async () => {
-    expect(await h.fireFetch(req(`${ORIGIN}/api/feed-log`, { method: 'POST' }))).toBeUndefined();
+  it('passes cross-origin requests through untouched', async () => {
     expect(await h.fireFetch(req('https://other.example.com/x'))).toBeUndefined();
+    expect(await h.fireFetch(req('https://other.example.com/x', { method: 'POST' }))).toBeUndefined();
     expect(h.fetchMock).not.toHaveBeenCalled();
   });
 
@@ -218,11 +286,10 @@ describe('service worker (public/sw.js)', () => {
     await h.fireFetch(req(url, { mode: 'navigate' }));
     expect(h.store.has('st-v1-pages')).toBe(true);
 
-    const msg = h.fire('message', {
+    await h.fire('message', {
       origin: ORIGIN,
       data: { type: 'SET_CACHE_VERSION', version: 'build123' },
     });
-    await msg;
     expect(h.store.has('st-v1-pages')).toBe(false);
 
     await h.fireFetch(req(url, { mode: 'navigate' }));
@@ -249,5 +316,151 @@ describe('service worker (public/sw.js)', () => {
       'Feeding reminder',
       expect.objectContaining({ body: 'Due now' })
     );
+  });
+});
+
+describe('service worker offline outbox', () => {
+  let h: ReturnType<typeof createHarness>;
+
+  beforeEach(() => {
+    h = createHarness();
+  });
+
+  const outboxRows = () => h.idbMock.__rows('sprout-track-outbox');
+
+  async function enqueueOne(url = `${ORIGIN}/api/feed-log?babyId=1`, method = 'POST', body = '{"type":"BREAST"}') {
+    h.fetchMock.mockRejectedValueOnce(new Error('offline'));
+    const res = await h.fireFetch(req(url, { method, body, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer old-token' } }));
+    return res!;
+  }
+
+  it('queues a failed mutation with an idempotency key and acknowledges it with 202', async () => {
+    const res = await enqueueOne();
+    expect(res.status).toBe(202);
+    expect(await res.json()).toMatchObject({ success: true, queued: true, offline: true });
+    expect(res.headers.get('X-Offline-Queued')).toBe('true');
+
+    expect(outboxRows()).toHaveLength(1);
+    const entry = outboxRows()[0];
+    expect(entry.method).toBe('POST');
+    expect(entry.url).toBe(`${ORIGIN}/api/feed-log?babyId=1`);
+    expect(entry.body).toBe('{"type":"BREAST"}');
+    expect(entry.status).toBe('pending');
+    expect(entry.headers['Idempotency-Key']).toMatch(/^[0-9a-f-]{36}$/);
+    expect(entry.headers['authorization']).toBe('Bearer old-token');
+
+    expect(h.syncRegister).toHaveBeenCalledWith(SYNC_TAG);
+    expect(h.clientMocks[0].postMessage).toHaveBeenCalledWith({ type: 'OUTBOX_UPDATE', pending: 1, failed: 0 });
+  });
+
+  it('passes mutations through while online without queueing', async () => {
+    h.fetchMock.mockResolvedValueOnce(makeResponse('{"success":true}', { headers: { 'Content-Type': 'application/json' } }));
+    const res = await h.fireFetch(req(`${ORIGIN}/api/feed-log`, { method: 'POST', body: '{}' }));
+    expect(res!.status).toBe(200);
+    expect(outboxRows()).toHaveLength(0);
+  });
+
+  it('never queues auth or external webhook mutations', async () => {
+    h.fetchMock.mockRejectedValue(new Error('offline'));
+    expect(await h.fireFetch(req(`${ORIGIN}/api/auth/login`, { method: 'POST' }))).toBeUndefined();
+    expect(await h.fireFetch(req(`${ORIGIN}/api/hooks/v1/babies/x/activities`, { method: 'POST' }))).toBeUndefined();
+    expect(await h.fireFetch(req(`${ORIGIN}/not-api`, { method: 'POST' }))).toBeUndefined();
+    expect(outboxRows()).toHaveLength(0);
+  });
+
+  it('replays queued mutations in FIFO order on the sync event and notifies clients', async () => {
+    await enqueueOne(`${ORIGIN}/api/feed-log?babyId=1`, 'POST', '{"a":1}');
+    await enqueueOne(`${ORIGIN}/api/diaper-log?babyId=1`, 'POST', '{"b":2}');
+    const key1 = outboxRows()[0].headers['Idempotency-Key'];
+
+    h.fetchMock.mockClear();
+    h.fetchMock.mockResolvedValue(makeResponse('{"success":true}', { headers: { 'Content-Type': 'application/json' } }));
+    await h.fire('sync', { tag: SYNC_TAG });
+
+    expect(h.fetchMock).toHaveBeenCalledTimes(2);
+    const [first, second] = h.fetchMock.mock.calls.map((c) => c[0] as Request);
+    expect(first.url).toBe(`${ORIGIN}/api/feed-log?babyId=1`);
+    expect(second.url).toBe(`${ORIGIN}/api/diaper-log?babyId=1`);
+    expect(first.method).toBe('POST');
+    expect(first.headers.get('Idempotency-Key')).toBe(key1);
+    expect(await first.text()).toBe('{"a":1}');
+
+    expect(outboxRows()).toHaveLength(0);
+    expect(h.clientMocks[0].postMessage).toHaveBeenCalledWith({ type: 'OUTBOX_RESULT', synced: 2, failed: [] });
+  });
+
+  it('keeps 4xx conflicts (e.g. 409 from a concurrent active session) as failed and skips them on later syncs', async () => {
+    await enqueueOne(`${ORIGIN}/api/active-activity`, 'POST', '{"type":"SLEEP"}');
+
+    h.fetchMock.mockClear();
+    h.fetchMock.mockResolvedValueOnce(makeResponse('{"success":false,"error":"exists"}', { status: 409, headers: { 'Content-Type': 'application/json' } }));
+    await h.fire('sync', { tag: SYNC_TAG });
+
+    expect(outboxRows()).toHaveLength(1);
+    expect(outboxRows()[0].status).toBe('failed');
+    expect(outboxRows()[0].error).toBe(409);
+    expect(h.clientMocks[0].postMessage).toHaveBeenCalledWith({
+      type: 'OUTBOX_RESULT',
+      synced: 0,
+      failed: [{ url: `${ORIGIN}/api/active-activity`, method: 'POST', status: 409 }],
+    });
+
+    // A later sync must not retry the failed entry.
+    h.fetchMock.mockClear();
+    h.fetchMock.mockResolvedValue(makeResponse('{"success":true}'));
+    await h.fire('sync', { tag: SYNC_TAG });
+    expect(h.fetchMock).not.toHaveBeenCalled();
+    expect(outboxRows()[0].status).toBe('failed');
+  });
+
+  it('treats 404 on replay as already-applied and deletes the entry', async () => {
+    await enqueueOne(`${ORIGIN}/api/active-activity/abc`, 'DELETE');
+    h.fetchMock.mockClear();
+    h.fetchMock.mockResolvedValueOnce(makeResponse('{"success":false}', { status: 404 }));
+    await h.fire('sync', { tag: SYNC_TAG });
+    expect(outboxRows()).toHaveLength(0);
+  });
+
+  it('refreshes an expired access token on 401 and retries with the new token', async () => {
+    await enqueueOne();
+    const key = outboxRows()[0].headers['Idempotency-Key'];
+    h.fetchMock.mockClear();
+
+    h.fetchMock.mockResolvedValueOnce(makeResponse('{"success":false}', { status: 401 }));
+    h.fetchMock.mockImplementationOnce(async (input: any) => {
+      expect(typeof input === 'string' ? input : input.url).toBe('/api/auth/refresh-token');
+      return makeResponse(JSON.stringify({ success: true, data: { token: 'fresh-token' } }), { headers: { 'Content-Type': 'application/json' } });
+    });
+    h.fetchMock.mockResolvedValueOnce(makeResponse('{"success":true}', { headers: { 'Content-Type': 'application/json' } }));
+
+    await h.fire('sync', { tag: SYNC_TAG });
+
+    // calls after clear: [0] = original (401), [1] = refresh-token, [2] = retry
+    const retried = h.fetchMock.mock.calls[2][0] as Request;
+    expect(retried.headers.get('Authorization')).toBe('Bearer fresh-token');
+    expect(retried.headers.get('Idempotency-Key')).toBe(key);
+    expect(outboxRows()).toHaveLength(0);
+  });
+
+  it('stops replaying when the network is still down and keeps entries pending', async () => {
+    await enqueueOne();
+    h.fetchMock.mockRejectedValue(new Error('still offline'));
+    await h.fire('sync', { tag: SYNC_TAG });
+    expect(outboxRows()).toHaveLength(1);
+    expect(outboxRows()[0].status).toBe('pending');
+  });
+
+  it('replays on REPLAY_OUTBOX message and answers GET_OUTBOX_STATUS to the sender', async () => {
+    await enqueueOne();
+    h.fetchMock.mockResolvedValue(makeResponse('{"success":true}', { headers: { 'Content-Type': 'application/json' } }));
+
+    h.fetchMock.mockClear();
+    await h.fire('message', { origin: ORIGIN, data: { type: 'REPLAY_OUTBOX' } });
+    expect(outboxRows()).toHaveLength(0);
+
+    const source = { postMessage: vi.fn() };
+    await enqueueOne();
+    await h.fire('message', { origin: ORIGIN, data: { type: 'GET_OUTBOX_STATUS' }, source });
+    expect(source.postMessage).toHaveBeenCalledWith({ type: 'OUTBOX_UPDATE', pending: 1, failed: 0 });
   });
 });

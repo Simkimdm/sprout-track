@@ -2804,5 +2804,7 @@
   "Zero “did anyone change him?” texts sent today.": "Null «har noen skiftet på ham?»-meldinger sendt i dag.",
   "You're offline": "Frakoblet",
   "This page could not be loaded. Previously visited pages and data are still available, but new entries need an internet connection.": "Denne siden kunne ikke lastes. Tidligere besøkte sider og data er fortsatt tilgjengelige, men nye oppføringer krever internettilkobling.",
-  "Offline — cached data is shown. New entries need a connection.": "Frakoblet — bufret data vises. Nye oppføringer krever tilkobling."
+  "Offline — new entries are queued and sync automatically when you're back online.": "Frakoblet — nye oppføringer køes og synkroniseres automatisk når du er tilbake på nett.",
+  "Changes pending — they sync automatically when you're back online.": "Endringer venter — de synkroniseres automatisk når du er tilbake på nett.",
+  "Some changes could not be synced (e.g. another user started an activity for this baby). Please review them.": "Noen endringer kunne ikke synkroniseres (f.eks. startet en annen bruker en aktivitet for dette barnet). Se gjennom dem."
 }

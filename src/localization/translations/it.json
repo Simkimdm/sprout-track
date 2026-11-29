@@ -2804,5 +2804,7 @@
   "Zero “did anyone change him?” texts sent today.": "Zero messaggi “gli ha cambiato il pannolino qualcuno?” inviati oggi.",
   "You're offline": "Offline",
   "This page could not be loaded. Previously visited pages and data are still available, but new entries need an internet connection.": "Questa pagina non è stata caricata. Le pagine e i dati visitati in precedenza sono ancora disponibili, ma le nuove voci richiedono una connessione Internet.",
-  "Offline — cached data is shown. New entries need a connection.": "Offline — vengono mostrati i dati nella cache. Le nuove voci richiedono una connessione."
+  "Offline — new entries are queued and sync automatically when you're back online.": "Offline — le nuove voci vengono messe in coda e sincronizzate automaticamente quando torni online.",
+  "Changes pending — they sync automatically when you're back online.": "Modifiche in sospeso: verranno sincronizzate automaticamente quando torni online.",
+  "Some changes could not be synced (e.g. another user started an activity for this baby). Please review them.": "Alcune modifiche non sono state sincronizzate (ad es. un altro utente ha avviato un'attività per questo bambino). Verificale."
 }

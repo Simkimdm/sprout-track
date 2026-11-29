@@ -44,6 +44,240 @@ async function purgeOutdatedCaches() {
   );
 }
 
+// ---------------------------------------------------------------------------
+// Offline outbox: mutations that fail because the network is unavailable are
+// stored in IndexedDB and replayed (in order) once the browser is back online,
+// via Background Sync where supported plus an explicit REPLAY_OUTBOX message
+// from the page (window 'online' event) as a fallback.
+//
+// Every queued request gets an Idempotency-Key header; the server stores the
+// first response per key, so a replay (e.g. after a crash between processing
+// and outbox deletion) can never create a duplicate entry. Entries keep their
+// client-supplied timestamps, so concurrent users logging for the same baby
+// merge by event time; the only conflict is the one-active-session-per-baby
+// rule, which surfaces as a 409 and is kept as 'failed' for the user to see.
+// ---------------------------------------------------------------------------
+
+const OUTBOX_DB = 'sprout-track-outbox';
+const OUTBOX_STORE = 'requests';
+const OUTBOX_SYNC_TAG = 'sprout-track-outbox-sync';
+// Auth and external webhook endpoints are never queued.
+const OUTBOX_EXCLUDED_PREFIXES = ['/api/auth/', '/api/hooks/'];
+// Headers that must not be copied into a stored request.
+const OUTBOX_HEADER_DENYLIST = new Set([
+  'host',
+  'content-length',
+  'connection',
+  'keep-alive',
+  'transfer-encoding',
+]);
+
+function isOutboxExcluded(pathname) {
+  return OUTBOX_EXCLUDED_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+}
+
+function openOutboxDb() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(OUTBOX_DB, 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(OUTBOX_STORE)) {
+        db.createObjectStore(OUTBOX_STORE, { keyPath: 'id', autoIncrement: true });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function runOutboxTx(mode, fn) {
+  return openOutboxDb().then(
+    (db) =>
+      new Promise((resolve, reject) => {
+        const tx = db.transaction(OUTBOX_STORE, mode);
+        const store = tx.objectStore(OUTBOX_STORE);
+        const result = fn(store);
+        tx.oncomplete = () => {
+          db.close();
+          resolve(result && result.result !== undefined ? result.result : undefined);
+        };
+        tx.onerror = () => {
+          db.close();
+          reject(tx.error);
+        };
+      })
+  );
+}
+
+function idbAdd(entry) {
+  return runOutboxTx('readwrite', (store) => store.add(entry));
+}
+
+function idbPut(entry) {
+  return runOutboxTx('readwrite', (store) => store.put(entry));
+}
+
+function idbDelete(id) {
+  return runOutboxTx('readwrite', (store) => store.delete(id));
+}
+
+function idbGetAll() {
+  return runOutboxTx('readonly', (store) => store.getAll()).then(
+    (entries) => entries || []
+  );
+}
+
+async function getOutboxCounts() {
+  const entries = await idbGetAll();
+  return {
+    pending: entries.filter((e) => e.status !== 'failed').length,
+    failed: entries.filter((e) => e.status === 'failed').length,
+  };
+}
+
+async function notifyClients(message) {
+  const clientList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  for (const client of clientList) {
+    client.postMessage(message);
+  }
+}
+
+async function broadcastOutboxUpdate() {
+  const counts = await getOutboxCounts();
+  await notifyClients({ type: 'OUTBOX_UPDATE', ...counts });
+}
+
+function registerOutboxSync() {
+  try {
+    if (self.registration.sync && typeof self.registration.sync.register === 'function') {
+      self.registration.sync.register(OUTBOX_SYNC_TAG).catch(() => {});
+    }
+  } catch (error) {
+    // Background Sync unsupported (Safari/Firefox) — the page's online-event
+    // REPLAY_OUTBOX message covers those browsers.
+  }
+}
+
+async function enqueueMutation(request) {
+  const headers = {};
+  request.headers.forEach((value, key) => {
+    if (!OUTBOX_HEADER_DENYLIST.has(key.toLowerCase())) headers[key] = value;
+  });
+  headers['Idempotency-Key'] = crypto.randomUUID();
+  const contentType = (headers['content-type'] || '').toLowerCase();
+  const isBinary = !(
+    contentType.includes('json') ||
+    contentType.includes('text') ||
+    contentType.includes('urlencoded')
+  );
+  const body = isBinary ? await request.arrayBuffer() : await request.text();
+  const entry = {
+    url: request.url,
+    method: request.method,
+    headers,
+    body,
+    bodyIsBinary: isBinary,
+    idempotencyKey: headers['Idempotency-Key'],
+    queuedAt: Date.now(),
+    status: 'pending',
+  };
+  await idbAdd(entry);
+  registerOutboxSync();
+  await broadcastOutboxUpdate();
+}
+
+async function handleMutation(request) {
+  const backup = request.clone();
+  try {
+    return await fetch(request);
+  } catch (networkError) {
+    try {
+      await enqueueMutation(backup);
+    } catch (queueError) {
+      console.warn('Failed to queue mutation for offline sync:', queueError);
+      throw networkError;
+    }
+    // Optimistic acknowledgement so the UI can show the entry as saved-pending.
+    return new Response(JSON.stringify({ success: true, queued: true, offline: true }), {
+      status: 202,
+      headers: { 'Content-Type': 'application/json', 'X-Offline-Queued': 'true' },
+    });
+  }
+}
+
+function rebuildOutboxRequest(entry) {
+  const init = {
+    method: entry.method,
+    headers: new Headers(entry.headers),
+    credentials: 'same-origin',
+  };
+  const hasBody = entry.body && (entry.bodyIsBinary ? entry.body.byteLength > 0 : entry.body.length > 0);
+  if (hasBody) init.body = entry.body;
+  return new Request(entry.url, init);
+}
+
+// The access token in a queued request may have expired while offline; the
+// httpOnly refresh cookie lets the worker mint a fresh one.
+async function refreshAccessToken() {
+  try {
+    const response = await fetch('/api/auth/refresh-token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+    });
+    if (!response.ok) return null;
+    const data = await response.json();
+    return (data && data.data && data.data.token) || null;
+  } catch (error) {
+    return null;
+  }
+}
+
+async function replayOutbox() {
+  const entries = (await idbGetAll()).sort((a, b) => a.id - b.id);
+  let synced = 0;
+  const failed = [];
+  for (const entry of entries) {
+    if (entry.status === 'failed') continue;
+    let response;
+    try {
+      response = await fetch(rebuildOutboxRequest(entry));
+      if (response.status === 401) {
+        const token = await refreshAccessToken();
+        if (token) {
+          // Stored headers are lowercased (Headers.forEach) — keep it that way
+          // so the new token replaces the old one instead of appending to it.
+          entry.headers['authorization'] = 'Bearer ' + token;
+          await idbPut(entry);
+          response = await fetch(rebuildOutboxRequest(entry));
+        }
+      }
+    } catch (error) {
+      break; // still offline — retry on the next sync/online event
+    }
+    if ((response.status >= 200 && response.status < 300) || response.status === 404) {
+      // 404 = the target is already gone (e.g. session already ended by
+      // another user), which is the desired end state.
+      await idbDelete(entry.id);
+      synced++;
+    } else if (response.status >= 400 && response.status < 500) {
+      // e.g. 409: another user already started an active session for this
+      // baby. Keep the entry as failed and surface it — never auto-retry.
+      entry.status = 'failed';
+      entry.error = response.status;
+      await idbPut(entry);
+      failed.push({ url: entry.url, method: entry.method, status: response.status });
+    } else {
+      break; // 5xx — server-side problem, retry on the next sync
+    }
+  }
+  await broadcastOutboxUpdate();
+  if (synced > 0 || failed.length > 0) {
+    await notifyClients({ type: 'OUTBOX_RESULT', synced, failed });
+  }
+  return { synced, failed };
+}
+
 // Only cache successful same-origin responses that are not marked no-store.
 function isCacheable(response) {
   if (!response || response.status !== 200 || response.type !== 'basic') return false;
@@ -169,9 +403,17 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
       await purgeOutdatedCaches();
+      await replayOutbox();
       await self.clients.claim();
     })()
   );
+});
+
+// Background Sync (Chrome/Edge): fired when connectivity returns.
+self.addEventListener('sync', (event) => {
+  if (event.tag === OUTBOX_SYNC_TAG) {
+    event.waitUntil(replayOutbox());
+  }
 });
 
 self.addEventListener('message', (event) => {
@@ -190,19 +432,40 @@ self.addEventListener('message', (event) => {
   ) {
     cacheVersion = data.version;
     event.waitUntil(purgeOutdatedCaches());
+    return;
+  }
+  if (data.type === 'REPLAY_OUTBOX') {
+    event.waitUntil(replayOutbox());
+    return;
+  }
+  if (data.type === 'GET_OUTBOX_STATUS') {
+    event.waitUntil(
+      getOutboxCounts().then((counts) => {
+        const reply = { type: 'OUTBOX_UPDATE', ...counts };
+        if (event.source && event.source.postMessage) {
+          event.source.postMessage(reply);
+        } else {
+          notifyClients(reply);
+        }
+      })
+    );
   }
 });
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
-
-  // Mutations (POST/PUT/PATCH/DELETE) always go to the network — they fail
-  // while offline and are handled by the app's error states.
-  if (request.method !== 'GET') return;
-
   const url = new URL(request.url);
-  // Only same-origin requests are cached; cross-origin traffic passes through.
+
+  // Cross-origin traffic always passes through untouched.
   if (url.origin !== self.location.origin) return;
+
+  // Mutations: pass through while online; queue in the outbox while offline.
+  if (request.method !== 'GET') {
+    if (url.pathname.startsWith('/api/') && !isOutboxExcluded(url.pathname)) {
+      event.respondWith(handleMutation(request));
+    }
+    return;
+  }
 
   // Build assets are content-hashed and immutable.
   if (url.pathname.startsWith('/_next/static/')) {

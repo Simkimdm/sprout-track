@@ -2804,5 +2804,7 @@
   "Zero “did anyone change him?” texts sent today.": "Zéro texto « quelqu'un l'a changé ? » envoyé aujourd'hui.",
   "You're offline": "Hors connexion",
   "This page could not be loaded. Previously visited pages and data are still available, but new entries need an internet connection.": "Cette page n'a pas pu être chargée. Les pages et les données déjà consultées restent disponibles, mais les nouvelles entrées nécessitent une connexion Internet.",
-  "Offline — cached data is shown. New entries need a connection.": "Hors connexion — les données en cache sont affichées. Les nouvelles entrées nécessitent une connexion."
+  "Offline — new entries are queued and sync automatically when you're back online.": "Hors connexion — les nouvelles entrées sont mises en file d'attente et synchronisées automatiquement dès que vous serez de nouveau en ligne.",
+  "Changes pending — they sync automatically when you're back online.": "Modifications en attente — elles seront synchronisées automatiquement dès que vous serez de nouveau en ligne.",
+  "Some changes could not be synced (e.g. another user started an activity for this baby). Please review them.": "Certaines modifications n'ont pas pu être synchronisées (par ex. un autre utilisateur a commencé une activité pour ce bébé). Veuillez les vérifier."
 }

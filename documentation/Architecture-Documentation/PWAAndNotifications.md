@@ -52,7 +52,13 @@ The offline fallback page lives at `app/offline/page.tsx` and is precached into 
 
 **Cache versioning:** the app extracts its Next.js build id from the `/_next/static/<buildId>/` script URLs and posts it to the worker (`SET_CACHE_VERSION` message, see `syncServiceWorkerCacheVersion()` in `src/lib/notifications/client.ts`). Runtime caches are named with that build id, so every deployment starts with fresh caches and outdated ones are purged on install/activate/message. Until the first message arrives the fallback version `v1` is used. Tests: `tests/service-worker.test.ts`.
 
-**Offline writes:** mutations are not queued — while offline they fail and the app shows its normal error state; the `OfflineIndicator` component (`src/components/OfflineIndicator/`, mounted in the app and nursery layouts) tells the user that cached data is shown and new entries need a connection.
+**Offline writes (outbox):** same-origin `/api/` mutations that fail because the network is unavailable are stored in an IndexedDB outbox (`sprout-track-outbox`, `public/sw.js`) and acknowledged to the app with a synthetic `202 { success: true, queued: true, offline: true }`. `/api/auth/*` (login/refresh) and `/api/hooks/*` (external webhooks, which have their own server-side dedupe) are never queued. Replay happens FIFO on Background Sync (`sync` event, tag `sprout-track-outbox-sync`) where supported, plus on a `REPLAY_OUTBOX` message from the page (window `online` event / app load — covers Safari/Firefox) and on worker activation.
+
+- **No duplicates:** every queued request gets an `Idempotency-Key` header; `withAuthContext` (`app/api/utils/auth.ts`) stores the first successful response per key in the log DB (`IdempotencyKey` model in `prisma/log-schema.prisma`, 48 h TTL) and returns it on replay.
+- **Expired tokens:** on a `401` during replay the worker calls `POST /api/auth/refresh-token` (httpOnly cookie) and retries once with the fresh access token.
+- **Multi-user concurrency:** entries carry their client-supplied event time, so simultaneous entries from several caretakers for the same baby/family merge by time. The only hard conflict is the one-active-session-per-baby rule (`/api/active-activity`, `/api/active-breastfeed` → `409`): such a replay is kept in the outbox as `failed` (never auto-retried) and surfaced via `OUTBOX_RESULT`/`OUTBOX_UPDATE` messages, which the `OfflineIndicator` (`src/components/OfflineIndicator/`) renders as a red banner. `404` on replay counts as success (already deleted/ended by another user). `5xx`/network errors keep the entry pending for the next sync.
+
+Tests: `tests/service-worker.test.ts` (outbox enqueue/replay/conflict/token-refresh), `tests/idempotency.test.ts` (server-side dedupe in `withAuthContext`).
 
 ### Push Event Handling
 When a push notification arrives:

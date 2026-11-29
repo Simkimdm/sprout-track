@@ -24,6 +24,18 @@
   color: #fde68a;
 }
 
+.offline-indicator-error {
+  background: #fee2e2;
+  border-color: #dc2626;
+  color: #991b1b;
+}
+
+.offline-indicator-error-dark {
+  background: #7f1d1d;
+  border-color: #ef4444;
+  color: #fecaca;
+}
+
 .offline-indicator-icon {
   width: 1rem;
   height: 1rem;

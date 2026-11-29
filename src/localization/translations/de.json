@@ -2804,5 +2804,7 @@
   "Zero “did anyone change him?” texts sent today.": "Null „Hat ihn schon jemand gewickelt?“-Nachrichten heute.",
   "You're offline": "Du bist offline",
   "This page could not be loaded. Previously visited pages and data are still available, but new entries need an internet connection.": "Diese Seite konnte nicht geladen werden. Bereits besuchte Seiten und Daten sind weiterhin verfügbar, aber neue Einträge benötigen eine Internetverbindung.",
-  "Offline — cached data is shown. New entries need a connection.": "Offline – zwischengespeicherte Daten werden angezeigt. Neue Einträge benötigen eine Verbindung."
+  "Offline — new entries are queued and sync automatically when you're back online.": "Offline – neue Einträge werden zwischengespeichert und automatisch synchronisiert, sobald du wieder online bist.",
+  "Changes pending — they sync automatically when you're back online.": "Änderungen ausstehend – sie werden automatisch synchronisiert, sobald du wieder online bist.",
+  "Some changes could not be synced (e.g. another user started an activity for this baby). Please review them.": "Einige Änderungen konnten nicht synchronisiert werden (z. B. hat ein anderer Benutzer eine Aktivität für dieses Baby gestartet). Bitte prüfe sie."
 }
