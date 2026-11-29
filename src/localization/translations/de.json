@@ -2828,5 +2828,16 @@
   "Your payment was processed, but we encountered an issue activating your account. Please contact support or try logging out and back in.": "Ihre Zahlung wurde verarbeitet, aber beim Aktivieren Ihres Kontos ist ein Problem aufgetreten. Bitte kontaktieren Sie den Support oder versuchen Sie, sich ab- und wieder anzumelden.",
   "Your Personal PIN (6-10 digits)": "Ihre persönliche PIN (6-10 Ziffern)",
   "Your Personal Profile": "Ihr persönliches Profil",
-  "Zero “did anyone change him?” texts sent today.": "Null „Hat ihn schon jemand gewickelt?“-Nachrichten heute."
+  "Zero “did anyone change him?” texts sent today.": "Null „Hat ihn schon jemand gewickelt?“-Nachrichten heute.",
+  "iOS Shortcuts": "iOS-Kurzbefehle",
+  "Download ready-made shortcuts for the iOS Shortcuts app: start or stop breastfeeding and jump straight to app pages — usable from the Lock Screen and Home Screen widgets.": "Lade fertige Kurzbefehle für die iOS-App „Kurzbefehle“ herunter: Stillen starten oder beenden und direkt zu App-Seiten springen — nutzbar über Widgets auf Sperrbildschirm und Home-Bildschirm.",
+  "API key for the shortcuts": "API-Schlüssel für die Kurzbefehle",
+  "Paste an API key with write access here. It is only embedded into the downloaded .shortcut file on this device.": "Füge hier einen API-Schlüssel mit Schreibzugriff ein. Er wird nur in die heruntergeladene .shortcut-Datei auf diesem Gerät eingebettet.",
+  "No API key entered — the downloaded shortcut contains a placeholder. After importing, replace it with your API key inside the Shortcuts app.": "Kein API-Schlüssel eingegeben — der heruntergeladene Kurzbefehl enthält einen Platzhalter. Ersetze ihn nach dem Importieren in der Kurzbefehle-App durch deinen API-Schlüssel.",
+  "Feeding shortcuts": "Fütterungs-Kurzbefehle",
+  "Page shortcuts": "Seiten-Kurzbefehle",
+  "How to set up on your iPhone": "So richtest du es auf dem iPhone ein",
+  "Download a .shortcut file below (directly on your iPhone or via AirDrop), tap the file and choose “Add Shortcut”. Then add the Shortcuts widget to your Lock Screen or Home Screen and select the shortcut, or add the shortcut to your Home Screen via its share sheet.": "Lade unten eine .shortcut-Datei herunter (direkt auf dem iPhone oder per AirDrop), tippe auf die Datei und wähle „Kurzbefehl hinzufügen“. Füge dann das Kurzbefehle-Widget zu Sperrbildschirm oder Home-Bildschirm hinzu und wähle den Kurzbefehl aus — oder füge ihn über das Teilen-Menü des Kurzbefehls zum Home-Bildschirm hinzu.",
+  "Open dashboard": "Dashboard öffnen",
+  "Breastfeeding shortcuts for {babyName}": "Stillen-Kurzbefehle für {babyName}"
 }

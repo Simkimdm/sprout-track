@@ -25,6 +25,10 @@
 - Calendar components now respect the week start preference
 - Week-based reports (e.g., Bath Statistics) now group data according to the selected week start day
 
+#### iOS Shortcuts
+
+- New **iOS Shortcuts** section in the Admin settings: download ready-made `.shortcut` files for the iOS Shortcuts app — start/stop breastfeeding per baby and jump straight to app pages — usable from the Lock Screen and Home Screen widgets via the Shortcuts widget. Uses the existing API keys (`st_live_…`) against the hooks API
+
 ## v1.6.8 - Multi-food amounts, Nursery Mode timers, Huckleberry import
 
 ### Changes
