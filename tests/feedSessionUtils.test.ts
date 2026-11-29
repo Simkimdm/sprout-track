@@ -525,4 +525,9 @@ describe('formatDurationWords', () => {
     expect(formatDurationWords(0)).toBe('0s');
     expect(formatDurationWords(45)).toBe('45s');
   });
+  it('converts to days at 24 h and above', () => {
+    expect(formatDurationWords(86400)).toBe('1d 0h');
+    expect(formatDurationWords(90000)).toBe('1d 1h');
+    expect(formatDurationWords(172800)).toBe('2d 0h');
+  });
 });

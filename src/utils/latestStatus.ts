@@ -184,11 +184,13 @@ export function isPastWarning(minutes: number, warningTime: string | null | unde
   return threshold !== null && minutes >= threshold;
 }
 
-/** Screen-reader duration, e.g. "1 hour 23 minutes". */
+/** Screen-reader duration, e.g. "1 hour 23 minutes"; from 24 h on in days, e.g. "1 day 2 hours 30 minutes". */
 export function formatDurationLabel(minutes: number, t: (key: string) => string): string {
-  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
   const mins = minutes % 60;
   return [
+    days > 0 ? `${days} ${days === 1 ? t('day') : t('days')}` : null,
     hours > 0 ? `${hours} ${hours === 1 ? t('hour') : t('hours')}` : null,
     `${mins} ${mins === 1 ? t('minute') : t('minutes')}`,
   ].filter(Boolean).join(' ');

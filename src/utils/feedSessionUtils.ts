@@ -301,12 +301,14 @@ export function formatDurationHM(totalSeconds: number): string {
   return `${hours}:${String(minutes).padStart(2, '0')}`;
 }
 
-/** Word-style duration, e.g. 704s -> "11m 44s", 8100s -> "2h 15m", 0 -> "0s". */
+/** Word-style duration, e.g. 704s -> "11m 44s", 8100s -> "2h 15m", 90000s -> "1d 1h", 0 -> "0s". */
 export function formatDurationWords(totalSeconds: number): string {
   const abs = Math.max(0, Math.round(totalSeconds));
-  const hours = Math.floor(abs / 3600);
+  const days = Math.floor(abs / 86400);
+  const hours = Math.floor((abs % 86400) / 3600);
   const minutes = Math.floor((abs % 3600) / 60);
   const seconds = abs % 60;
+  if (days > 0) return `${days}d ${hours}h`;
   if (hours > 0) return `${hours}h ${minutes}m`;
   if (minutes > 0) return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`;
   return `${seconds}s`;
