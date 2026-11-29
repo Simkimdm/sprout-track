@@ -21,7 +21,7 @@ afterEach(() => {
 
 // gap values as rendered inside the timeline-feed-gap span (word format, no parens)
 const gapValues = (html: string) =>
-  [...html.matchAll(/timeline-feed-gap">[\s\S]*?>([\dhms ]+)<\/span>/g)].map(m => m[1].trim());
+  [...html.matchAll(/timeline-feed-gap">[\s\S]*?>([\dhms d]+)<\/span>/g)].map(m => m[1].trim());
 
 const feed = (id: string, type: string, time: string, extra: Record<string, unknown> = {}) => ({
   id, babyId: 'b1', type, time, amount: type === 'BREAST' ? null : 100, ...extra,
@@ -153,8 +153,8 @@ describe('TimelineV2ActivityList now-divider', () => {
     vi.setSystemTime(NOW);
     const activities = [feed('f1', 'BOTTLE', '2026-11-27T13:00:00')];
     const html = renderList(activities, new Date('2026-11-27T12:00:00'));
-    // 2026-11-28 15:00 - 2026-11-27 13:00 = 26h
-    expect(gapValues(html)).toEqual(['26h 0m']);
+    // 2026-11-28 15:00 - 2026-11-27 13:00 = 26h = 1d 2h
+    expect(gapValues(html)).toEqual(['1d 2h']);
     expect(html).toContain('timeline-now-marker');
   });
 

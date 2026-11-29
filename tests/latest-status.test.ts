@@ -5,6 +5,7 @@ import {
   elapsedMinutes,
   feedStartAnchor,
   formatDurationLabel,
+  formatDurationShort,
   isPastWarning,
   isWithinStatusWindow,
   warningTimeToMinutes,
@@ -197,6 +198,23 @@ describe('formatDurationLabel', () => {
     expect(formatDurationLabel(1440, t)).toBe('1 day 0 minutes');
     expect(formatDurationLabel(1530, t)).toBe('1 day 1 hour 30 minutes');
     expect(formatDurationLabel(2940, t)).toBe('2 days 1 hour 0 minutes');
+  });
+});
+
+describe('formatDurationShort', () => {
+  it('keeps the HH:MM badge format below 24 h', () => {
+    expect(formatDurationShort(0)).toBe('0:00');
+    expect(formatDurationShort(90)).toBe('1:30');
+    expect(formatDurationShort(1439)).toBe('23:59');
+  });
+  it('switches to a compact day format at 24 h and above', () => {
+    expect(formatDurationShort(1440)).toBe('1d 0m');
+    expect(formatDurationShort(1530)).toBe('1d 1h 30m');
+    expect(formatDurationShort(17302)).toBe('12d 22m');
+    expect(formatDurationShort(2940)).toBe('2d 1h 0m');
+  });
+  it('clamps negative durations to zero', () => {
+    expect(formatDurationShort(-5)).toBe('0:00');
   });
 });
 
