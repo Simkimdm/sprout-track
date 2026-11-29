@@ -31,6 +31,7 @@ import AccountExpirationBanner from '@/src/components/ui/account-expiration-bann
 import NotificationSplashModal from '@/src/components/modals/NotificationSplashModal';
 import { PwaServiceWorker } from '@/src/components/PwaServiceWorker';
 import { OfflineIndicator } from '@/src/components/OfflineIndicator';
+import QuickActionListener from '@/src/components/QuickActionListener';
 import { checkPushSupport, checkSubscriptionStatus, clearServiceWorkerCaches } from '@/src/lib/notifications/client';
 import { cacheDefaultBottleUnit } from '@/src/utils/defaultBottleUnit';
 import {
@@ -826,6 +827,8 @@ function AppContent({ children }: { children: React.ReactNode }) {
     <>
       {shouldShowAppUI && (
         <div className="h-dvh flex">
+          {/* Deep-link quick actions (?quick=feed-start/stop/switch/bottle) from Shortcuts/widgets */}
+          <QuickActionListener ready={mounted && isUnlocked} babyId={selectedBaby?.id ?? null} />
           <a
             href="#main-content"
             className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-teal-700 focus:shadow-md"
