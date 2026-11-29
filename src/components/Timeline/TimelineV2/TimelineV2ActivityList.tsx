@@ -214,9 +214,9 @@ const TimelineV2ActivityList = ({
       return { rowIds: [a.id], startTs, endTs: startTs, durationSeconds: 0 };
     };
     const points = [
-      ...(historyActivities ?? []).filter(a => !isFeedRow(a) && !isSleepRow(a)),
-      ...activities.filter(a => !isFeedRow(a) && !isSleepRow(a)),
-    ].map(toPoint);
+      ...(historyActivities ?? []),
+      ...activities,
+    ].filter(a => !isFeedRow(a) && !isSleepRow(a) && matchesFilterType(a, activeFilter)).map(toPoint);
     return buildGapDividerMap(points, 'start', new Set(activities.map(a => a.id)));
   }, [activities, activeFilter, historyActivities]);
 
@@ -354,20 +354,20 @@ const TimelineV2ActivityList = ({
       }
     }
     // The newest entry (top of the list) gets a divider with the elapsed time since that
-    // entry ended — the "now" counterpart of the between-entry dividers. End-anchored
-    // like them, and only shown when the viewed day is today.
+    // entry ended — the "now" counterpart of the between-entry dividers, shown on every
+    // viewed day. End-anchored like them.
     if (groups.length > 0) {
       const firstItem = groups[0].items[0];
       const rows = firstItem ? (firstItem.sessionRows ?? (firstItem.activity ? [firstItem.activity] : [])) : [];
       const newestEndTs = rows.length > 0 ? rows.reduce((max, r) => Math.max(max, entryEndMs(r)), -Infinity) : null;
-      const sinceNowSec = gapToNowSeconds(newestEndTs, now.getTime(), selectedDate);
+      const sinceNowSec = gapToNowSeconds(newestEndTs, now.getTime());
       if (firstItem && sinceNowSec != null) {
         firstItem.dividerGap = formatDurationWords(sinceNowSec);
         firstItem.isNowDivider = true;
       }
     }
     return groups;
-  }, [groupedActivities, sessionByRowId, dividerGapById, otherGapById, activeFilter, firstOfDayGap, now, selectedDate]);
+  }, [groupedActivities, sessionByRowId, dividerGapById, otherGapById, activeFilter, firstOfDayGap, now]);
 
   // Render one timeline event row (also used for each row of a grouped L+R session)
   const renderActivity = (activity: ActivityType, groupIndex: number, activityIndex: number, isPreviousEntry = false) => {

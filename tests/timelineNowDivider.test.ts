@@ -58,26 +58,20 @@ const NOW = new Date('2026-11-28T15:00:00');
 const TODAY = new Date('2026-11-28T12:00:00');
 
 describe('gapToNowSeconds', () => {
-  it('returns the elapsed seconds from the newest entry end to now on the same day', () => {
+  it('returns the elapsed seconds from the newest entry end to now', () => {
     const end = new Date('2026-11-28T13:00:00').getTime();
-    expect(gapToNowSeconds(end, NOW.getTime(), TODAY)).toBe(2 * 3600);
+    expect(gapToNowSeconds(end, NOW.getTime())).toBe(2 * 3600);
   });
 
-  it('treats a missing viewed date as today', () => {
-    const end = new Date('2026-11-28T14:30:00').getTime();
-    expect(gapToNowSeconds(end, NOW.getTime(), undefined)).toBe(1800);
-    expect(gapToNowSeconds(end, NOW.getTime(), null)).toBe(1800);
-  });
-
-  it('returns null when the viewed day is not today', () => {
+  it('also measures entries of past days against now', () => {
     const end = new Date('2026-11-27T13:00:00').getTime();
-    expect(gapToNowSeconds(end, NOW.getTime(), new Date('2026-11-27T12:00:00'))).toBeNull();
+    expect(gapToNowSeconds(end, NOW.getTime())).toBe(26 * 3600);
   });
 
   it('returns null when the newest entry lies in the future or has no end', () => {
     const future = new Date('2026-11-28T16:00:00').getTime();
-    expect(gapToNowSeconds(future, NOW.getTime(), TODAY)).toBeNull();
-    expect(gapToNowSeconds(null, NOW.getTime(), TODAY)).toBeNull();
+    expect(gapToNowSeconds(future, NOW.getTime())).toBeNull();
+    expect(gapToNowSeconds(null, NOW.getTime())).toBeNull();
   });
 });
 
@@ -133,13 +127,35 @@ describe('TimelineV2ActivityList now-divider', () => {
     expect(html).not.toContain('timeline-feed-now');
   });
 
-  it('shows no now-divider when viewing a past day', () => {
+  it('anchors the cross-day divider at the same filter type only (diaper filter ignores a note in history)', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    const diapers = [
+      { id: 'd2', babyId: 'b1', type: 'WET', condition: 'WET', time: '2026-11-28T12:00:00' },
+      { id: 'd1', babyId: 'b1', type: 'DIRTY', condition: 'DIRTY', time: '2026-11-28T10:00:00' },
+    ];
+    const history = [{ id: 'n9', babyId: 'b1', content: 'note', time: '2026-11-27T23:00:00' }];
+    const html = renderToString(
+      React.createElement(TimelineV2ActivityList as any, {
+        activities: diapers, settings: null, isLoading: false, isAnimated: false,
+        selectedDate: TODAY, onActivitySelect: () => {}, activeFilter: 'diaper',
+        allActivities: diapers, historyActivities: history,
+      })
+    );
+    // now-divider above d2 (12:00 -> 15:00 = 3h), between-entry d2->d1 (2h);
+    // no cross-day divider to yesterday's note and no previous entry rendered
+    expect(gapValues(html)).toEqual(['3h 0m', '2h 0m']);
+    expect(html).not.toContain('timeline-previous-entry');
+  });
+
+  it('also shows the now-divider and marker when viewing a past day', () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
     const activities = [feed('f1', 'BOTTLE', '2026-11-27T13:00:00')];
     const html = renderList(activities, new Date('2026-11-27T12:00:00'));
-    expect(gapValues(html)).toEqual([]);
-    expect(html).not.toContain('timeline-now-marker');
+    // 2026-11-28 15:00 - 2026-11-27 13:00 = 26h
+    expect(gapValues(html)).toEqual(['26h 0m']);
+    expect(html).toContain('timeline-now-marker');
   });
 
   it('shows no now-divider when the last entry lies in the future', () => {
