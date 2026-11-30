@@ -7,7 +7,8 @@ import { TimeEntry } from '@/src/components/ui/time-entry';
 import { cn } from '@/src/lib/utils';
 import { isValid } from 'date-fns';
 import { useTimezone } from '@/app/context/timezone';
-import { formatDateLong, formatTimeDisplay } from '@/src/utils/dateFormat';
+import { formatDateLong, formatTimeDisplay, WeekStartSetting } from '@/src/utils/dateFormat';
+import { Settings } from '@/app/api/types';
 import { CalendarIcon, Clock } from 'lucide-react';
 import { Button } from '@/src/components/ui/button';
 import {
@@ -68,7 +69,30 @@ export function DateTimePicker({
   // State for popovers
   const [dateOpen, setDateOpen] = useState(false);
   const [timeOpen, setTimeOpen] = useState(false);
-  
+
+  const [settings, setSettings] = useState<Settings | null>(null);
+
+  useEffect(() => {
+    const fetchSettings = async () => {
+      try {
+        const authToken = localStorage.getItem('authToken');
+        const headers: HeadersInit = authToken ? {
+          'Authorization': `Bearer ${authToken}`
+        } : {};
+
+        const response = await fetch('/api/settings', { headers });
+        if (response.ok) {
+          const data = await response.json();
+          setSettings(data.data);
+        }
+      } catch (error) {
+        console.error('Error fetching settings:', error);
+      }
+    };
+
+    fetchSettings();
+  }, []);
+
   // Update the date when the value prop changes
   useEffect(() => {
     if (value === null) {
@@ -160,6 +184,7 @@ export function DateTimePicker({
               initialFocus
               variant="date-time-picker"
               className="mx-auto"
+              weekStartsOn={settings?.weekStartsOn as WeekStartSetting | undefined}
             />
           </div>
         </PopoverContent>
