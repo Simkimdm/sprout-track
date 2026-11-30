@@ -28,6 +28,7 @@ import { useToast } from '@/src/components/ui/toast';
 import { handleExpirationError } from '@/src/lib/expiration-error-handler';import { useLocalization } from '@/src/context/localization';
 import { useTimezone } from '@/app/context/timezone';
 import { formatDateLong } from '@/src/utils/dateFormat';
+import { useWeekStartsOn } from '@/src/hooks/useWeekStartsOn';
 
 import './FamilyForm.css';
 
@@ -69,6 +70,7 @@ export default function FamilyForm({
   const { dateFormat } = useTimezone();
   const router = useRouter();
   const { showToast } = useToast();
+  const weekStartsOn = useWeekStartsOn();
   const [loading, setLoading] = useState(false);
   const [appConfig, setAppConfig] = useState<{ rootDomain: string; enableHttps: boolean } | null>(null);
 
@@ -1068,6 +1070,7 @@ export default function FamilyForm({
                       }}
                       maxDate={new Date()}
                       initialFocus
+                      weekStartsOn={weekStartsOn}
                       className="rounded-md border"
                     />
                   </PopoverContent>

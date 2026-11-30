@@ -47,6 +47,7 @@ import { useTimezone } from '@/app/context/timezone';
 import { formatDateLong } from '@/src/utils/dateFormat';
 import { formatAmountsByUnit } from '@/src/utils/foodLogUtils';
 import { useUnit } from '@/src/hooks/useUnit';
+import { useWeekStartsOn } from '@/src/hooks/useWeekStartsOn';
 import { fetchPhotosEnabled } from '@/src/utils/photoClientApi';
 import { formatAmount } from '@/src/utils/formatAmount';
 import { computeDailyStats, computeDayTrend, DayTrend, HistoryDayStats, MetricKey, TREND_HISTORY_DAYS, TREND_SPARK_DAYS } from '@/src/utils/dailyStats';
@@ -180,6 +181,7 @@ const TimelineV2DailyStats: React.FC<TimelineV2DailyStatsProps> = ({
   const { t } = useLocalization();
   const { unitSymbol } = useUnit();
   const { dateFormat } = useTimezone();
+  const weekStartsOn = useWeekStartsOn();
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(false);
   // Which reference the tile delta lines compare against: 7-day average or yesterday
@@ -706,6 +708,7 @@ const TimelineV2DailyStats: React.FC<TimelineV2DailyStatsProps> = ({
                     }
                   }}
                   initialFocus
+                  weekStartsOn={weekStartsOn}
                 />
               </PopoverContent>
             </Popover>
