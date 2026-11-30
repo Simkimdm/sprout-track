@@ -2,6 +2,7 @@ import React from 'react';
 import { Calendar } from 'lucide-react';
 import { useTimezone } from '@/app/context/timezone';
 import { formatDateLong } from '@/src/utils/dateFormat';
+import { useWeekStartsOn } from '@/src/hooks/useWeekStartsOn';
 import { Input } from '@/src/components/ui/input';
 import { Button } from '@/src/components/ui/button';
 import { Calendar as CalendarComponent } from '@/src/components/ui/calendar';
@@ -45,6 +46,7 @@ const BabySetupStage: React.FC<BabySetupStageProps> = ({
 }) => {
   const { t } = useLocalization();
   const { dateFormat } = useTimezone();
+  const weekStartsOn = useWeekStartsOn();
 
   return (
     <div className={cn(styles.stageContainer, "setup-wizard-stage-container")}>
@@ -118,6 +120,7 @@ const BabySetupStage: React.FC<BabySetupStageProps> = ({
               onSelect={setBabyBirthDate}
               maxDate={new Date()} // Can't select future dates
               initialFocus
+              weekStartsOn={weekStartsOn}
             />
           </PopoverContent>
         </Popover>

@@ -28,6 +28,7 @@ import {
   PopoverTrigger,
 } from '@/src/components/ui/popover';
 import { Calendar } from '@/src/components/ui/calendar';
+import { useWeekStartsOn } from '@/src/hooks/useWeekStartsOn';
 import { useLocalization } from '@/src/context/localization';
 
 const TimelineFilter = ({
@@ -40,7 +41,8 @@ const TimelineFilter = ({
 }: TimelineFilterProps) => {
   
 
-  const { t } = useLocalization();  
+  const { t } = useLocalization();
+  const weekStartsOn = useWeekStartsOn();
 
   // State for popover open/close
   const [calendarOpen, setCalendarOpen] = useState(false);
@@ -102,6 +104,7 @@ const TimelineFilter = ({
                 }
               }}
               initialFocus
+              weekStartsOn={weekStartsOn}
             />
           </PopoverContent>
         </Popover>

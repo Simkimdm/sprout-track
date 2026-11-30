@@ -28,6 +28,7 @@ import { handleExpirationError } from '@/src/lib/expiration-error-handler';
 import { useLocalization } from '@/src/context/localization';
 import { useTimezone } from '@/app/context/timezone';
 import { formatDateLong } from '@/src/utils/dateFormat';
+import { useWeekStartsOn } from '@/src/hooks/useWeekStartsOn';
 import FeedTimerTypesField from '@/src/components/forms/FeedTimerTypesField';
 import { FEED_TIMER_CATEGORIES, FeedTimerCategory, parseFeedTimerTypes } from '@/src/utils/feedTimerConfig';
 import {
@@ -76,6 +77,7 @@ export default function BabyForm({
   const { t } = useLocalization();
   const { dateFormat } = useTimezone();
   const { showToast } = useToast();
+  const weekStartsOn = useWeekStartsOn();
   const [formData, setFormData] = useState(defaultFormData);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const formId = useId();
@@ -249,6 +251,7 @@ export default function BabyForm({
                     onSelect={(date) => setFormData({ ...formData, birthDate: date })}
                     maxDate={new Date()} // Can't select future dates
                     initialFocus
+                    weekStartsOn={weekStartsOn}
                   />
                 </PopoverContent>
               </Popover>
@@ -420,6 +423,7 @@ export default function BabyForm({
                   onSelect={(date) => setFormData({ ...formData, birthDate: date })}
                   maxDate={new Date()} // Can't select future dates
                   initialFocus
+                  weekStartsOn={weekStartsOn}
                 />
               </PopoverContent>
             </Popover>

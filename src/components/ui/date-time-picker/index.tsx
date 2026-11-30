@@ -8,6 +8,7 @@ import { cn } from '@/src/lib/utils';
 import { isValid } from 'date-fns';
 import { useTimezone } from '@/app/context/timezone';
 import { formatDateLong, formatTimeDisplay } from '@/src/utils/dateFormat';
+import { useWeekStartsOn } from '@/src/hooks/useWeekStartsOn';
 import { CalendarIcon, Clock } from 'lucide-react';
 import { Button } from '@/src/components/ui/button';
 import {
@@ -68,7 +69,9 @@ export function DateTimePicker({
   // State for popovers
   const [dateOpen, setDateOpen] = useState(false);
   const [timeOpen, setTimeOpen] = useState(false);
-  
+
+  const weekStartsOn = useWeekStartsOn();
+
   // Update the date when the value prop changes
   useEffect(() => {
     if (value === null) {
@@ -160,6 +163,7 @@ export function DateTimePicker({
               initialFocus
               variant="date-time-picker"
               className="mx-auto"
+              weekStartsOn={weekStartsOn}
             />
           </div>
         </PopoverContent>
