@@ -10,6 +10,7 @@ import { ThemeProvider } from '@/src/context/theme';
 import { ToastProvider } from '@/src/components/ui/toast';
 import { PwaServiceWorker } from '@/src/components/PwaServiceWorker';
 import { OfflineIndicator } from '@/src/components/OfflineIndicator';
+import { clearServiceWorkerCaches } from '@/src/lib/notifications/client';
 
 const newsreader = Newsreader({
   subsets: ['latin'],
@@ -28,6 +29,7 @@ export default function NurseryLayout({
     const token = localStorage.getItem('authToken');
 
     try {
+      void clearServiceWorkerCaches();
       await fetch('/api/auth/logout', {
         method: 'POST',
         headers: {

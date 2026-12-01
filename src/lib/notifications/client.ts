@@ -121,6 +121,21 @@ export async function syncServiceWorkerCacheVersion(): Promise<void> {
 }
 
 /**
+ * Ask the service worker to drop all cached app data. Called on logout so a
+ * shared device's next user cannot read the previous family's data offline.
+ */
+export async function clearServiceWorkerCaches(): Promise<void> {
+  if (!('serviceWorker' in navigator)) return;
+  try {
+    navigator.serviceWorker.controller?.postMessage({ type: 'CLEAR_CACHES' });
+    const registration = await navigator.serviceWorker.ready;
+    registration.active?.postMessage({ type: 'CLEAR_CACHES' });
+  } catch (error) {
+    console.warn('Failed to clear service worker caches:', error);
+  }
+}
+
+/**
  * Register service worker for PWA installability (lightweight, no activation wait)
  */
 export async function registerPwaServiceWorker(): Promise<void> {

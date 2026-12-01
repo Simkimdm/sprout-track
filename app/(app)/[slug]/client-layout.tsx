@@ -31,7 +31,7 @@ import AccountExpirationBanner from '@/src/components/ui/account-expiration-bann
 import NotificationSplashModal from '@/src/components/modals/NotificationSplashModal';
 import { PwaServiceWorker } from '@/src/components/PwaServiceWorker';
 import { OfflineIndicator } from '@/src/components/OfflineIndicator';
-import { checkPushSupport, checkSubscriptionStatus } from '@/src/lib/notifications/client';
+import { checkPushSupport, checkSubscriptionStatus, clearServiceWorkerCaches } from '@/src/lib/notifications/client';
 import { cacheDefaultBottleUnit } from '@/src/utils/defaultBottleUnit';
 import {
   logoutDestination,
@@ -375,6 +375,7 @@ function AppContent({ children }: { children: React.ReactNode }) {
     
     // Call the logout API to clear server-side cookies and invalidate the token
     try {
+      void clearServiceWorkerCaches();
       await fetch('/api/auth/logout', {
         method: 'POST',
         headers: {
@@ -1054,6 +1055,7 @@ export default function AppLayout({
 
     // Call the logout API to clear server-side cookies and invalidate the token
     try {
+      void clearServiceWorkerCaches();
       await fetch('/api/auth/logout', {
         method: 'POST',
         headers: {

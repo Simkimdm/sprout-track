@@ -17,6 +17,7 @@ import './layout.css';
 import { DebugSessionTimer } from '@/src/components/debugSessionTimer';
 import { TimezoneDebug } from '@/src/components/debugTimezone';
 import { Inter as FontSans } from 'next/font/google';
+import { clearServiceWorkerCaches } from '@/src/lib/notifications/client';
 
 const fontSans = FontSans({
   subsets: ['latin'],
@@ -54,6 +55,7 @@ function AppContent({ children }: { children: React.ReactNode }) {
   const handleLogout = useCallback(async () => {
     try {
       const authToken = localStorage.getItem('authToken');
+      void clearServiceWorkerCaches();
       await fetch('/api/auth/logout', {
         method: 'POST',
         headers: {

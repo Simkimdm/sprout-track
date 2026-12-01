@@ -205,8 +205,19 @@ const ContactForm: React.FC<ContactFormProps> = ({
       const result = await response.json();
       
       if (result.success) {
-        // Call the onSave callback with the saved contact
-        onSave(result.data);
+        if (result.queued || !result.data) {
+          // Offline: the service worker queued the request (202) and it syncs
+          // automatically once back online — don't push a placeholder contact.
+          showToast({
+            variant: 'info',
+            title: t('Success'),
+            message: t("Changes pending — they sync automatically when you're back online."),
+            duration: 5000,
+          });
+        } else {
+          // Call the onSave callback with the saved contact
+          onSave(result.data);
+        }
         
         // Reset form data to defaults
         setFormData({

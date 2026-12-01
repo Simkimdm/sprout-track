@@ -23,19 +23,16 @@ interface FakeReqInit {
 }
 
 function req(url: string, init: FakeReqInit = {}): any {
-  const headers = new Headers(init.headers ?? {});
-  const body = init.body ?? '';
-  const self: any = {
-    url,
-    method: init.method ?? 'GET',
-    mode: init.mode ?? 'cors',
-    destination: init.destination ?? '',
-    headers,
-    clone: () => req(url, init),
-    text: async () => body,
-    arrayBuffer: async () => new TextEncoder().encode(body).buffer,
-  };
-  return self;
+  const method = init.method ?? 'GET';
+  const r = new Request(url, {
+    method,
+    headers: init.headers ?? {},
+    body: method !== 'GET' && method !== 'HEAD' ? (init.body ?? '') : undefined,
+  });
+  // undici does not allow mode 'navigate' via the constructor — shadow the getters
+  Object.defineProperty(r, 'mode', { value: init.mode ?? 'cors', configurable: true });
+  Object.defineProperty(r, 'destination', { value: init.destination ?? '', configurable: true });
+  return r;
 }
 
 function createIndexedDBMock() {
@@ -339,7 +336,7 @@ describe('service worker offline outbox', () => {
   it('queues a failed mutation with an idempotency key and acknowledges it with 202', async () => {
     const res = await enqueueOne();
     expect(res.status).toBe(202);
-    expect(await res.json()).toMatchObject({ success: true, queued: true, offline: true });
+    expect(await res.json()).toEqual({ success: true, queued: true, offline: true, data: null });
     expect(res.headers.get('X-Offline-Queued')).toBe('true');
 
     expect(outboxRows()).toHaveLength(1);
@@ -427,12 +424,69 @@ describe('service worker offline outbox', () => {
     expect(outboxRows()[0].status).toBe('failed');
   });
 
-  it('treats 404 on replay as already-applied and deletes the entry', async () => {
+  it('treats 404 on a DELETE replay as already-applied and deletes the entry', async () => {
     await enqueueOne(`${ORIGIN}/api/active-activity/abc`, 'DELETE');
     h.fetchMock.mockClear();
     h.fetchMock.mockResolvedValueOnce(makeResponse('{"success":false}', { status: 404 }));
     await h.fire('sync', { tag: SYNC_TAG });
     expect(outboxRows()).toHaveLength(0);
+  });
+
+  it('treats 404 on a POST replay as failed (target no longer exists), not as success', async () => {
+    await enqueueOne(`${ORIGIN}/api/feed-log`, 'POST', '{"x":1}');
+    h.fetchMock.mockClear();
+    h.fetchMock.mockResolvedValueOnce(makeResponse('{"success":false}', { status: 404 }));
+    await h.fire('sync', { tag: SYNC_TAG });
+    expect(outboxRows()).toHaveLength(1);
+    expect(outboxRows()[0].status).toBe('failed');
+    expect(outboxRows()[0].error).toBe(404);
+  });
+
+  it('keeps entries pending on 401 when the token refresh fails (re-login will sync them)', async () => {
+    await enqueueOne();
+    h.fetchMock.mockClear();
+    h.fetchMock.mockResolvedValueOnce(makeResponse('{"success":false}', { status: 401 }));
+    h.fetchMock.mockResolvedValueOnce(makeResponse('{"success":false,"error":"No refresh token"}', { status: 401 })); // refresh fails
+    await h.fire('sync', { tag: SYNC_TAG });
+    expect(outboxRows()).toHaveLength(1);
+    expect(outboxRows()[0].status).toBe('pending');
+    // no OUTBOX_RESULT with failed entries
+    const resultMsgs = h.clientMocks[0].postMessage.mock.calls
+      .map((c) => c[0])
+      .filter((m) => m.type === 'OUTBOX_RESULT');
+    expect(resultMsgs).toHaveLength(0);
+  });
+
+  it('never caches /api/auth/ GET responses and answers 503 offline', async () => {
+    const url = `${ORIGIN}/api/auth/session`;
+    h.fetchMock.mockResolvedValueOnce(makeResponse('{"user":1}', { headers: { 'Content-Type': 'application/json' } }));
+    const online = await h.fireFetch(req(url));
+    expect(online!.status).toBe(200);
+    expect(h.store.get('st-v1-api')?.has(url) ?? false).toBe(false);
+
+    h.fetchMock.mockRejectedValueOnce(new Error('offline'));
+    const offline = await h.fireFetch(req(url));
+    expect(offline!.status).toBe(503);
+  });
+
+  it('CLEAR_CACHES drops all app caches and re-precaches the offline page', async () => {
+    h.fetchMock.mockResolvedValue(makeResponse('<html>x</html>'));
+    await h.fireFetch(req(`${ORIGIN}/my-family/home`, { mode: 'navigate' }));
+    await h.fireFetch(req(`${ORIGIN}/_next/static/chunks/a.js`));
+    expect(h.store.has('st-v1-pages')).toBe(true);
+    expect(h.store.has('st-v1-static')).toBe(true);
+
+    h.fetchMock.mockClear();
+    h.fetchMock.mockResolvedValue(makeResponse('<html>offline page</html>'));
+    await h.fire('message', { origin: ORIGIN, data: { type: 'CLEAR_CACHES' } });
+    expect(h.store.has('st-v1-pages')).toBe(false);
+    expect(h.store.has('st-v1-static')).toBe(false);
+    expect(h.store.get('st-shell')?.has('/offline')).toBe(true);
+  });
+
+  it('stale-while-revalidate without a cache entry propagates the network error', async () => {
+    h.fetchMock.mockRejectedValueOnce(new Error('offline'));
+    await expect(h.fireFetch(req(`${ORIGIN}/icon.svg`))).rejects.toThrow('offline');
   });
 
   it('refreshes an expired access token on 401 and retries with the new token', async () => {

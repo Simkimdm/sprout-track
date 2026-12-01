@@ -192,16 +192,20 @@ async function enqueueMutation(request, idempotencyKey) {
 
 async function handleMutation(request) {
   const idempotencyKey = crypto.randomUUID();
-  try {
-    // Tag even the online attempt, so that if the server processed the
-    // request but the response was lost, the queued replay still dedupes.
-    request.headers.set('Idempotency-Key', idempotencyKey);
-  } catch (error) {
-    // Headers immutable in this context — the key is still set on the queued copy.
-  }
   const backup = request.clone();
+  // Tag even the online attempt, so that if the server processed the request
+  // but the response was lost, the queued replay still dedupes. FetchEvent
+  // request headers may be immutable, so build a new Request with the header.
+  let outgoing = request;
   try {
-    return await fetch(request);
+    const headers = new Headers(request.headers);
+    headers.set('Idempotency-Key', idempotencyKey);
+    outgoing = new Request(request, { headers, duplex: 'half' });
+  } catch (error) {
+    // Fall back to the original request; the queued replay still carries the key.
+  }
+  try {
+    return await fetch(outgoing);
   } catch (networkError) {
     try {
       await enqueueMutation(backup, idempotencyKey);
@@ -210,10 +214,14 @@ async function handleMutation(request) {
       throw networkError;
     }
     // Optimistic acknowledgement so the UI can show the entry as saved-pending.
-    return new Response(JSON.stringify({ success: true, queued: true, offline: true }), {
-      status: 202,
-      headers: { 'Content-Type': 'application/json', 'X-Offline-Queued': 'true' },
-    });
+    // data is explicitly null: callers must check `queued` before using data.
+    return new Response(
+      JSON.stringify({ success: true, queued: true, offline: true, data: null }),
+      {
+        status: 202,
+        headers: { 'Content-Type': 'application/json', 'X-Offline-Queued': 'true' },
+      }
+    );
   }
 }
 
@@ -282,9 +290,19 @@ async function doReplayOutbox() {
     } catch (error) {
       break; // still offline — retry on the next sync/online event
     }
-    if ((response.status >= 200 && response.status < 300) || response.status === 404) {
-      // 404 = the target is already gone (e.g. session already ended by
-      // another user), which is the desired end state.
+    if (response.status === 401) {
+      // Token rejected and the refresh failed (e.g. the refresh cookie
+      // expired during a long offline period). Keep the entry PENDING —
+      // it syncs after the user logs in again; never mark it failed.
+      break;
+    }
+    if (response.status >= 200 && response.status < 300) {
+      await idbDelete(entry.id).catch(() => {});
+      synced++;
+    } else if (response.status === 404 && entry.method === 'DELETE') {
+      // DELETE of an already-gone target (e.g. session ended by another
+      // user meanwhile) is the desired end state. A 404 on POST/PUT/PATCH
+      // means the target no longer exists — that is a real failure (below).
       await idbDelete(entry.id).catch(() => {});
       synced++;
     } else if (response.status >= 400 && response.status < 500) {
@@ -399,13 +417,17 @@ function isMediaRequest(request) {
 async function staleWhileRevalidate(request, cacheName) {
   const cache = await caches.open(cacheName);
   const cached = await cache.match(request);
-  const networkPromise = fetch(request)
-    .then((response) => {
-      putInCache(cacheName, request, response);
-      return response;
-    })
-    .catch(() => cached);
-  return cached || networkPromise;
+  if (cached) {
+    // Refresh in the background; a failure must not affect the cached copy.
+    fetch(request)
+      .then((response) => {
+        putInCache(cacheName, request, response);
+      })
+      .catch(() => {});
+    return cached;
+  }
+  // Nothing cached: let the network response (or its error) propagate.
+  return fetch(request);
 }
 
 self.addEventListener('install', (event) => {
@@ -426,7 +448,10 @@ self.addEventListener('install', (event) => {
           }
         })
       );
-      await purgeOutdatedCaches();
+      // No cache purge here: cacheVersion is still the fallback at install
+      // time, and purging now could delete the previous deployment's caches
+      // while the old worker still controls clients. Purging happens only
+      // once a client reports the real build id (SET_CACHE_VERSION).
       await self.skipWaiting();
     })()
   );
@@ -435,7 +460,8 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
-      await purgeOutdatedCaches();
+      // See install: purge only on SET_CACHE_VERSION, when the real build id
+      // is known — not here with the fallback version.
       await replayOutbox();
       await self.clients.claim();
     })()
@@ -482,6 +508,26 @@ self.addEventListener('message', (event) => {
         }
       })
     );
+    return;
+  }
+  if (data.type === 'CLEAR_CACHES') {
+    // Logout on a shared device: drop all cached app data so the next user
+    // cannot read family data offline. The public offline page is re-cached.
+    event.waitUntil(
+      (async () => {
+        const keys = await caches.keys();
+        await Promise.all(
+          keys.map((key) => (key.startsWith(CACHE_PREFIX) ? caches.delete(key) : undefined))
+        );
+        const cache = await caches.open(SHELL_CACHE);
+        try {
+          const response = await fetch(OFFLINE_URL, { cache: 'no-store' });
+          if (response && response.ok) await cache.put(OFFLINE_URL, response);
+        } catch (error) {
+          console.warn('SW re-precache of offline page failed:', error);
+        }
+      })()
+    );
   }
 });
 
@@ -516,6 +562,17 @@ self.addEventListener('fetch', (event) => {
   // /api/photos/file when they are loaded via <img> (destination 'image').
   if (isMediaRequest(request)) {
     event.respondWith(cacheFirst(request, mediaCacheName()));
+    return;
+  }
+
+  // Auth endpoints are never cached — session data must not survive logout
+  // in the Cache Storage (shared-device concern).
+  if (url.pathname.startsWith('/api/auth/')) {
+    event.respondWith(
+      fetch(request).catch(() =>
+        Response.json({ success: false, error: 'offline', offline: true }, { status: 503 })
+      )
+    );
     return;
   }
 
