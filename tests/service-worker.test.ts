@@ -64,6 +64,10 @@ function createIndexedDBMock() {
             return { result: undefined };
           },
           getAll: () => ({ result: rows.map((r) => ({ ...r })) }),
+          clear: () => {
+            rows.length = 0;
+            return { result: undefined };
+          },
         });
         setTimeout(() => tx.oncomplete && tx.oncomplete(), 0);
         return tx;

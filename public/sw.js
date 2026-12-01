@@ -523,15 +523,11 @@ self.addEventListener('message', (event) => {
         await Promise.all(
           keys.map((key) => (key.startsWith(CACHE_PREFIX) ? caches.delete(key) : undefined))
         );
-        await new Promise((resolve) => {
-          try {
-            const del = indexedDB.deleteDatabase(OUTBOX_DB);
-            del.onsuccess = () => resolve(undefined);
-            del.onerror = () => resolve(undefined);
-            del.onblocked = () => resolve(undefined);
-          } catch (error) {
-            resolve(undefined);
-          }
+        // Clear the outbox via a transaction — unlike deleteDatabase this can
+        // never be blocked by another tab holding the DB open (onblocked would
+        // have resolved "done" without wiping).
+        await runOutboxTx('readwrite', (store) => store.clear()).catch((error) => {
+          console.warn('SW outbox clear failed:', error);
         });
         await broadcastOutboxUpdate(); // reports 0/0 to all open tabs
         const cache = await caches.open(SHELL_CACHE);

@@ -415,9 +415,11 @@ function AppContent({ children }: { children: React.ReactNode }) {
     
     // Account holders go to the home page with the login modal open,
     // PIN users go to family root (which shows login UI)
-    if (navigateToShell({ type: 'loggedOut', reason })) return;
-    // Forced logout / expired session skips /api/auth/logout — still clear cached family data
+    // Forced logout / expired session skips /api/auth/logout — still clear cached
+    // family data, and BEFORE navigateToShell's early return so the native
+    // WebView clears its caches too.
     void clearServiceWorkerCaches();
+    if (navigateToShell({ type: 'loggedOut', reason })) return;
     router.push(logoutDestination({ isAccountAuth, familySlug, reason }));
   };
 
@@ -1088,9 +1090,11 @@ export default function AppLayout({
     // Redirect account holders to the home page (with the login modal open)
     // and PIN users to family root (which shows login UI)
     const familySlug = window.location.pathname.split('/')[1];
-    if (navigateToShell({ type: 'loggedOut', reason })) return;
-    // Forced logout / expired session skips /api/auth/logout — still clear cached family data
+    // Forced logout / expired session skips /api/auth/logout — still clear cached
+    // family data, and BEFORE navigateToShell's early return so the native
+    // WebView clears its caches too.
     void clearServiceWorkerCaches();
+    if (navigateToShell({ type: 'loggedOut', reason })) return;
     window.location.href = logoutDestination({ isAccountAuth, familySlug, reason });
   };
 
