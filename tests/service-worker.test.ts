@@ -499,6 +499,33 @@ describe('service worker offline outbox', () => {
     expect(h.clientMocks[0].postMessage).toHaveBeenCalledWith({ type: 'OUTBOX_UPDATE', pending: 0, failed: 0 });
   });
 
+  it('a replay in flight during CLEAR_CACHES cannot write an entry back after the wipe', async () => {
+    await enqueueOne();
+    h.fetchMock.mockClear();
+    let resolveReplay: ((r: Response) => void) | undefined;
+    let call = 0;
+    h.fetchMock.mockImplementation(() => {
+      call++;
+      if (call === 1) return new Promise<Response>((res) => { resolveReplay = res; });
+      return Promise.resolve(makeResponse('<html>offline page</html>'));
+    });
+
+    const syncP = h.fire('sync', { tag: SYNC_TAG });
+    await vi.waitFor(() => expect(h.fetchMock).toHaveBeenCalledTimes(1));
+    // logout wipe arrives while the replay fetch is still pending
+    const clearP = h.fire('message', { origin: ORIGIN, data: { type: 'CLEAR_CACHES' } });
+    // replay now answers 409 and would mark the entry failed (idbPut)...
+    resolveReplay!(makeResponse('{"success":false}', { status: 409 }));
+    await Promise.all([syncP, clearP]);
+
+    // ...but the wipe ran after the replay, so nothing survives
+    expect(outboxRows()).toHaveLength(0);
+    const updates = h.clientMocks[0].postMessage.mock.calls
+      .map((c) => c[0])
+      .filter((m) => m.type === 'OUTBOX_UPDATE');
+    expect(updates[updates.length - 1]).toEqual({ type: 'OUTBOX_UPDATE', pending: 0, failed: 0 });
+  });
+
   it('stale-while-revalidate without a cache entry propagates the network error', async () => {
     h.fetchMock.mockRejectedValueOnce(new Error('offline'));
     await expect(h.fireFetch(req(`${ORIGIN}/icon.svg`))).rejects.toThrow('offline');

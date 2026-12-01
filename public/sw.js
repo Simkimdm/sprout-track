@@ -258,11 +258,21 @@ async function refreshAccessToken() {
 // Idempotency-Key dedupes server-side anyway, but a mutex avoids double work.
 let replayInProgress = false;
 
+// All outbox mutations (replay AND the logout wipe) run through this chain,
+// so a replay can never write an entry back AFTER CLEAR_CACHES wiped the
+// outbox — the wipe is simply queued behind a running replay.
+let outboxChain = Promise.resolve();
+function enqueueOutboxTask(fn) {
+  const result = outboxChain.then(() => fn());
+  outboxChain = result.catch(() => {});
+  return result;
+}
+
 async function replayOutbox() {
   if (replayInProgress) return { synced: 0, failed: [] };
   replayInProgress = true;
   try {
-    return await doReplayOutbox();
+    return await enqueueOutboxTask(doReplayOutbox);
   } finally {
     replayInProgress = false;
   }
@@ -525,11 +535,15 @@ self.addEventListener('message', (event) => {
         );
         // Clear the outbox via a transaction — unlike deleteDatabase this can
         // never be blocked by another tab holding the DB open (onblocked would
-        // have resolved "done" without wiping).
-        await runOutboxTx('readwrite', (store) => store.clear()).catch((error) => {
-          console.warn('SW outbox clear failed:', error);
+        // have resolved "done" without wiping). Enqueued on the outbox chain so
+        // a replay that is currently in flight finishes first and its writes
+        // are wiped too.
+        await enqueueOutboxTask(async () => {
+          await runOutboxTx('readwrite', (store) => store.clear()).catch((error) => {
+            console.warn('SW outbox clear failed:', error);
+          });
+          await broadcastOutboxUpdate(); // reports 0/0 to all open tabs
         });
-        await broadcastOutboxUpdate(); // reports 0/0 to all open tabs
         const cache = await caches.open(SHELL_CACHE);
         try {
           const response = await fetch(OFFLINE_URL, { cache: 'no-store' });
