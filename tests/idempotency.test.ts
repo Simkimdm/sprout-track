@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
     idempotencyKey: {
       findUnique: vi.fn(),
       create: vi.fn(() => Promise.resolve()),
+      delete: vi.fn(() => Promise.resolve()),
       deleteMany: vi.fn(() => Promise.resolve()),
     },
   },
@@ -31,16 +32,40 @@ function makeToken(): string {
   );
 }
 
-function makeReq(method: string, idempotencyKey?: string): NextRequest {
-  const headers: Record<string, string> = { Authorization: `Bearer ${makeToken()}` };
+function makeReq(
+  method: string,
+  idempotencyKey?: string,
+  url = 'http://localhost/api/feed-log',
+  withAuth = true
+): NextRequest {
+  const headers: Record<string, string> = {};
+  if (withAuth) headers.Authorization = `Bearer ${makeToken()}`;
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
-  return new NextRequest('http://localhost/api/feed-log', { method, headers, body: method === 'GET' ? undefined : '{}' });
+  return new NextRequest(url, {
+    method,
+    headers,
+    body: method === 'GET' ? undefined : '{}',
+  });
 }
 
 function makeHandler() {
   return vi.fn(async () =>
     NextResponse.json({ success: true, data: { id: 'created-1' } }, { status: 201 })
   );
+}
+
+function storedRow(overrides: Record<string, unknown> = {}) {
+  return {
+    key: 'key-1',
+    method: 'POST',
+    path: '/api/feed-log',
+    caretakerId: 'ct1',
+    familyId: 'fam1',
+    status: 201,
+    body: JSON.stringify({ success: true, data: { id: 'created-1' } }),
+    createdAt: new Date(),
+    ...overrides,
+  };
 }
 
 describe('withAuthContext idempotency (offline outbox replay)', () => {
@@ -60,13 +85,8 @@ describe('withAuthContext idempotency (offline outbox replay)', () => {
     });
   });
 
-  it('returns the stored response for a repeated Idempotency-Key without calling the handler', async () => {
-    mocks.logPrisma.idempotencyKey.findUnique.mockResolvedValue({
-      key: 'key-1',
-      status: 201,
-      body: JSON.stringify({ success: true, data: { id: 'created-1' } }),
-      createdAt: new Date(),
-    });
+  it('returns the stored response for a repeated Idempotency-Key from the same caller on the same endpoint', async () => {
+    mocks.logPrisma.idempotencyKey.findUnique.mockResolvedValue(storedRow());
     const handler = makeHandler();
     const route = withAuthContext(handler);
 
@@ -75,11 +95,78 @@ describe('withAuthContext idempotency (offline outbox replay)', () => {
     expect(res.status).toBe(201);
     expect(await res.json()).toEqual({ success: true, data: { id: 'created-1' } });
     expect(handler).not.toHaveBeenCalled();
-    // Short-circuits before auth, so no DB lookups happen at all
-    expect(mocks.prisma.account.findUnique).not.toHaveBeenCalled();
+    // authentication ran before the lookup (security: never serve stored
+    // family data pre-auth)
+    expect(mocks.prisma.account.findUnique).toHaveBeenCalled();
   });
 
-  it('runs the handler once for a new key and stores the successful response', async () => {
+  it('rejects with 401 before any idempotency lookup when unauthenticated, even with a known key', async () => {
+    mocks.logPrisma.idempotencyKey.findUnique.mockResolvedValue(storedRow());
+    const handler = makeHandler();
+    const route = withAuthContext(handler);
+
+    const res = await route(makeReq('POST', 'key-1', undefined, false));
+
+    expect(res.status).toBe(401);
+    expect(handler).not.toHaveBeenCalled();
+    expect(mocks.logPrisma.idempotencyKey.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('does not return a stored response to a different family/caller with the same key', async () => {
+    mocks.prisma.account.findUnique.mockResolvedValue({
+      closed: false,
+      verified: true,
+      betaparticipant: false,
+      trialEnds: null,
+      planExpires: null,
+      planType: 'pro',
+      family: { id: 'fam2', slug: 'other-family' },
+      caretaker: { id: 'ct2', role: 'ADMIN', type: 'ACCOUNT', loginId: 'other' },
+    });
+    mocks.logPrisma.idempotencyKey.findUnique.mockResolvedValue(storedRow());
+    const handler = makeHandler();
+    const route = withAuthContext(handler);
+
+    const res = await route(makeReq('POST', 'key-1'));
+
+    // stored row belongs to fam1/ct1; this caller is fam2/ct2 → no match
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ success: true, data: { id: 'created-1' } });
+    // and the new response is stored under the caller's own context
+    const stored = (mocks.logPrisma.idempotencyKey.create.mock.calls[0] as any[])[0].data;
+    expect(stored.familyId).toBe('fam2');
+    expect(stored.caretakerId).toBe('ct2');
+  });
+
+  it('does not match a stored response on a different path or method', async () => {
+    mocks.logPrisma.idempotencyKey.findUnique.mockResolvedValue(storedRow({ path: '/api/other' }));
+    const handler = makeHandler();
+    const route = withAuthContext(handler);
+
+    await route(makeReq('POST', 'key-1'));
+    expect(handler).toHaveBeenCalledTimes(1);
+
+    mocks.logPrisma.idempotencyKey.findUnique.mockResolvedValue(storedRow({ method: 'PUT' }));
+    await route(makeReq('POST', 'key-1'));
+    expect(handler).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores and deletes expired rows (TTL enforced at lookup time)', async () => {
+    mocks.logPrisma.idempotencyKey.findUnique.mockResolvedValue(
+      storedRow({ createdAt: new Date(Date.now() - 49 * 60 * 60 * 1000) })
+    );
+    const handler = makeHandler();
+    const route = withAuthContext(handler);
+
+    const res = await route(makeReq('POST', 'key-1'));
+
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(res.status).toBe(201);
+    expect(mocks.logPrisma.idempotencyKey.delete).toHaveBeenCalledWith({ where: { key: 'key-1' } });
+  });
+
+  it('runs the handler once for a new key and stores the response with caller context', async () => {
     mocks.logPrisma.idempotencyKey.findUnique.mockResolvedValue(null);
     const handler = makeHandler();
     const route = withAuthContext(handler);
@@ -90,8 +177,14 @@ describe('withAuthContext idempotency (offline outbox replay)', () => {
     expect(handler).toHaveBeenCalledTimes(1);
     expect(mocks.logPrisma.idempotencyKey.create).toHaveBeenCalledTimes(1);
     const stored = (mocks.logPrisma.idempotencyKey.create.mock.calls[0] as any[])[0].data;
-    expect(stored.key).toBe('key-2');
-    expect(stored.status).toBe(201);
+    expect(stored).toMatchObject({
+      key: 'key-2',
+      method: 'POST',
+      path: '/api/feed-log',
+      caretakerId: 'ct1',
+      familyId: 'fam1',
+      status: 201,
+    });
     expect(JSON.parse(stored.body)).toEqual({ success: true, data: { id: 'created-1' } });
   });
 

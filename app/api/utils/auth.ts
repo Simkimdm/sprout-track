@@ -650,8 +650,8 @@ export function withAccountOwner<T>(
 export function withAuthContext<T>(
   handler: (req: NextRequest, authContext: AuthResult) => Promise<NextResponse<ApiResponse<T>>>
 ) {
-  const handlerWithAuth = async (req: NextRequest): Promise<NextResponse<ApiResponse<T | null>>> => {
-    const authResult = await getAuthenticatedUser(req);
+  const handlerWithAuth = async (req: NextRequest, preAuth?: AuthResult): Promise<NextResponse<ApiResponse<T | null>>> => {
+    const authResult = preAuth ?? await getAuthenticatedUser(req);
     
     if (!authResult.authenticated) {
       return NextResponse.json<ApiResponse<null>>(
@@ -796,18 +796,35 @@ export function withAuthContext<T>(
 
   // Offline outbox replays tag mutations with an Idempotency-Key header so a
   // replayed request returns the original response instead of writing twice.
+  // SECURITY: authenticate BEFORE the idempotency lookup and scope the stored
+  // response to the caller (caretaker/family) + method + path + TTL — a stored
+  // response can contain family data and must never be returned to a different
+  // or unauthenticated caller (review r4760420471).
   return async (req: NextRequest): Promise<NextResponse<ApiResponse<T | null>>> => {
     const idempotencyKey = req.method !== 'GET' ? req.headers.get('idempotency-key') : null;
     if (!idempotencyKey) {
       return handlerWithAuth(req);
     }
-    const cached = await getIdempotentResponse(idempotencyKey);
+    const authResult = await getAuthenticatedUser(req);
+    if (!authResult.authenticated) {
+      return NextResponse.json<ApiResponse<null>>(
+        { success: false, error: 'Authentication required' },
+        { status: 401 }
+      );
+    }
+    const context = {
+      method: req.method,
+      path: new URL(req.url).pathname,
+      caretakerId: authResult.caretakerId ?? null,
+      familyId: authResult.familyId ?? null,
+    };
+    const cached = await getIdempotentResponse(idempotencyKey, context);
     if (cached) {
       return NextResponse.json(cached.body as ApiResponse<T | null>, { status: cached.status });
     }
-    const response = await handlerWithAuth(req);
+    const response = await handlerWithAuth(req, authResult);
     if (response.status >= 200 && response.status < 300) {
-      await storeIdempotentResponse(idempotencyKey, response);
+      await storeIdempotentResponse(idempotencyKey, context, response);
     }
     return response;
   };
