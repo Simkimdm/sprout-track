@@ -38,6 +38,8 @@ Registration is gated by `shouldRegisterServiceWorker()` (`src/utils/native-app.
 
 ### Offline Caching
 
+> The full write-up of the offline read/write path and multi-device sync lives in [Offline Caching and Sync](./OfflineCachingAndSync.md).
+
 All caching is same-origin only; non-GET requests (mutations) and cross-origin requests always go to the network. Successful `200` responses are cached unless marked `Cache-Control: no-store` (e.g. session endpoints stay uncached).
 
 | Request type | Strategy | Cache |
