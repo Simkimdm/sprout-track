@@ -92,6 +92,7 @@ function createIndexedDBMock() {
 function createHarness() {
   const listeners: Record<string, Listener[]> = {};
   const store = new Map<string, Map<string, Response>>();
+  const flags = { failPuts: false };
   const keyOf = (r: unknown) => (typeof r === 'string' ? r : (r as any).url);
 
   const makeCache = (name: string) => {
@@ -99,6 +100,7 @@ function createHarness() {
     return {
       match: async (r: unknown) => map.get(keyOf(r)),
       put: async (r: unknown, res: Response) => {
+        if (flags.failPuts) throw new Error('QuotaExceededError');
         map.set(keyOf(r), res);
       },
       delete: async (r: unknown) => map.delete(keyOf(r)),
@@ -165,7 +167,7 @@ function createHarness() {
     return responded ? await responded : undefined;
   };
 
-  return { listeners, store, selfMock, fetchMock, fire, fireFetch, clientMocks, syncRegister, idbMock };
+  return { listeners, store, selfMock, fetchMock, fire, fireFetch, clientMocks, syncRegister, idbMock, flags };
 }
 
 describe('service worker (public/sw.js)', () => {
@@ -353,11 +355,23 @@ describe('service worker offline outbox', () => {
     expect(h.clientMocks[0].postMessage).toHaveBeenCalledWith({ type: 'OUTBOX_UPDATE', pending: 1, failed: 0 });
   });
 
-  it('passes mutations through while online without queueing', async () => {
+  it('passes mutations through while online without queueing, tagged with an Idempotency-Key', async () => {
     h.fetchMock.mockResolvedValueOnce(makeResponse('{"success":true}', { headers: { 'Content-Type': 'application/json' } }));
     const res = await h.fireFetch(req(`${ORIGIN}/api/feed-log`, { method: 'POST', body: '{}' }));
     expect(res!.status).toBe(200);
     expect(outboxRows()).toHaveLength(0);
+    const outgoing = h.fetchMock.mock.calls[0][0] as any;
+    expect(outgoing.headers.get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('a failing cache write never breaks a successful network fetch', async () => {
+    h.flags.failPuts = true;
+    const url = `${ORIGIN}/_next/static/chunks/main-xyz.js`;
+    h.fetchMock.mockResolvedValueOnce(makeResponse('js-content', { headers: { 'Content-Type': 'text/javascript' } }));
+    const res = await h.fireFetch(req(url));
+    expect(res!.status).toBe(200);
+    expect(await res!.text()).toBe('js-content');
+    expect(h.store.get('st-v1-static')?.has(url) ?? false).toBe(false);
   });
 
   it('never queues auth or external webhook mutations', async () => {

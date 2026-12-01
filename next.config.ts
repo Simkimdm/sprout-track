@@ -1,4 +1,25 @@
 import type { NextConfig } from 'next';
+import { execSync } from 'child_process';
+
+/**
+ * One build id per build, exposed to the client as NEXT_PUBLIC_BUILD_ID and
+ * used as the Next.js build id. The client posts it to the service worker
+ * (SET_CACHE_VERSION) so the worker's runtime caches are versioned per
+ * deployment and purged on the next deploy. Docker builds have no .git, so
+ * there the id is a per-build timestamp — which still changes on every deploy.
+ */
+function resolveBuildId(): string {
+  if (process.env.BUILD_ID) return process.env.BUILD_ID;
+  try {
+    return execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] })
+      .toString()
+      .trim();
+  } catch {
+    return `build-${Date.now()}`;
+  }
+}
+
+const buildId = resolveBuildId();
 
 /**
  * Keep the Prisma client and its driver adapters out of the Next/Turbopack
@@ -22,6 +43,10 @@ import type { NextConfig } from 'next';
  * that actually loads, so a single image serves both sqlite and postgresql.
  */
 const nextConfig: NextConfig = {
+  generateBuildId: async () => buildId,
+  env: {
+    NEXT_PUBLIC_BUILD_ID: buildId,
+  },
   // Baseline security headers for all routes. CSP allows 'unsafe-inline' for
   // script/style because Next.js hydration relies on inline scripts; everything
   // else is locked to self (images/media also allow data:/blob: for photos and

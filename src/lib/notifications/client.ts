@@ -89,10 +89,12 @@ export function clearVapidCache(): void {
 }
 
 /**
- * Extract the Next.js build id from the /_next/static/<buildId>/ script URLs
- * in the server-rendered HTML.
+ * The build id of the running bundle. Inlined at build time via
+ * NEXT_PUBLIC_BUILD_ID (see next.config.ts); falls back to scanning the
+ * /_next/static/<buildId>/ script URLs in the server-rendered HTML.
  */
 function getClientBuildId(): string | null {
+  if (process.env.NEXT_PUBLIC_BUILD_ID) return process.env.NEXT_PUBLIC_BUILD_ID;
   if (typeof document === 'undefined') return null;
   const scripts = document.querySelectorAll('script[src]');
   for (const script of Array.from(scripts)) {

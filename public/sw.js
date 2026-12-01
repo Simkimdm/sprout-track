@@ -63,6 +63,7 @@ const OUTBOX_STORE = 'requests';
 const OUTBOX_SYNC_TAG = 'sprout-track-outbox-sync';
 // Auth and external webhook endpoints are never queued.
 const OUTBOX_EXCLUDED_PREFIXES = ['/api/auth/', '/api/hooks/'];
+const OUTBOX_EXCLUDED_PATHS = ['/api/app-config/verify-admin-password'];
 // Headers that must not be copied into a stored request.
 const OUTBOX_HEADER_DENYLIST = new Set([
   'host',
@@ -73,7 +74,10 @@ const OUTBOX_HEADER_DENYLIST = new Set([
 ]);
 
 function isOutboxExcluded(pathname) {
-  return OUTBOX_EXCLUDED_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+  return (
+    OUTBOX_EXCLUDED_PREFIXES.some((prefix) => pathname.startsWith(prefix)) ||
+    OUTBOX_EXCLUDED_PATHS.includes(pathname)
+  );
 }
 
 function openOutboxDb() {
@@ -158,12 +162,12 @@ function registerOutboxSync() {
   }
 }
 
-async function enqueueMutation(request) {
+async function enqueueMutation(request, idempotencyKey) {
   const headers = {};
   request.headers.forEach((value, key) => {
     if (!OUTBOX_HEADER_DENYLIST.has(key.toLowerCase())) headers[key] = value;
   });
-  headers['Idempotency-Key'] = crypto.randomUUID();
+  headers['Idempotency-Key'] = idempotencyKey;
   const contentType = (headers['content-type'] || '').toLowerCase();
   const isBinary = !(
     contentType.includes('json') ||
@@ -187,12 +191,20 @@ async function enqueueMutation(request) {
 }
 
 async function handleMutation(request) {
+  const idempotencyKey = crypto.randomUUID();
+  try {
+    // Tag even the online attempt, so that if the server processed the
+    // request but the response was lost, the queued replay still dedupes.
+    request.headers.set('Idempotency-Key', idempotencyKey);
+  } catch (error) {
+    // Headers immutable in this context — the key is still set on the queued copy.
+  }
   const backup = request.clone();
   try {
     return await fetch(request);
   } catch (networkError) {
     try {
-      await enqueueMutation(backup);
+      await enqueueMutation(backup, idempotencyKey);
     } catch (queueError) {
       console.warn('Failed to queue mutation for offline sync:', queueError);
       throw networkError;
@@ -248,7 +260,7 @@ async function replayOutbox() {
           // Stored headers are lowercased (Headers.forEach) — keep it that way
           // so the new token replaces the old one instead of appending to it.
           entry.headers['authorization'] = 'Bearer ' + token;
-          await idbPut(entry);
+          await idbPut(entry).catch(() => {});
           response = await fetch(rebuildOutboxRequest(entry));
         }
       }
@@ -258,14 +270,14 @@ async function replayOutbox() {
     if ((response.status >= 200 && response.status < 300) || response.status === 404) {
       // 404 = the target is already gone (e.g. session already ended by
       // another user), which is the desired end state.
-      await idbDelete(entry.id);
+      await idbDelete(entry.id).catch(() => {});
       synced++;
     } else if (response.status >= 400 && response.status < 500) {
       // e.g. 409: another user already started an active session for this
       // baby. Keep the entry as failed and surface it — never auto-retry.
       entry.status = 'failed';
       entry.error = response.status;
-      await idbPut(entry);
+      await idbPut(entry).catch(() => {});
       failed.push({ url: entry.url, method: entry.method, status: response.status });
     } else {
       break; // 5xx — server-side problem, retry on the next sync
@@ -286,9 +298,15 @@ function isCacheable(response) {
 }
 
 async function putInCache(cacheName, request, response) {
-  if (!isCacheable(response)) return;
-  const cache = await caches.open(cacheName);
-  await cache.put(request, response.clone());
+  try {
+    if (!isCacheable(response)) return;
+    const cache = await caches.open(cacheName);
+    await cache.put(request, response.clone());
+  } catch (error) {
+    // A failed cache write (quota, clone, ...) must never turn a successful
+    // network response into an error for the page.
+    console.warn('SW cache put failed:', error);
+  }
 }
 
 // Immutable, content-hashed build assets: cache first, network as fallback.
