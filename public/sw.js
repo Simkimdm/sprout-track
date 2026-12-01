@@ -656,11 +656,19 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
-  // Future: Navigate to URL from data.payload.url
+  // Navigate to the URL from the push payload, but only if it is on our own
+  // origin — a compromised or malicious payload must not open an external
+  // site (phishing) from a trusted notification click.
   if (event.notification.data && event.notification.data.url) {
-    event.waitUntil(
-      clients.openWindow(event.notification.data.url)
-    );
+    let targetUrl;
+    try {
+      targetUrl = new URL(event.notification.data.url, self.location.origin);
+    } catch (e) {
+      targetUrl = null;
+    }
+    if (targetUrl && targetUrl.origin === self.location.origin) {
+      event.waitUntil(clients.openWindow(targetUrl.pathname + targetUrl.search + targetUrl.hash));
+    }
   } else {
     // Default: Focus or open the app
     event.waitUntil(

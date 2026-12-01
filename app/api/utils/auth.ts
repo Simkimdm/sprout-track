@@ -828,8 +828,12 @@ export function withAuthContext<T>(
       return NextResponse.json(cached.body as ApiResponse<T | null>, { status: cached.status });
     }
     // Concurrent requests with the same key share one execution (in-flight
-    // map), so the handler runs only once per key within this process.
-    let inflight = inflightIdempotentRequests.get(idempotencyKey) as Promise<NextResponse<ApiResponse<T | null>>> | undefined;
+    // map), so the handler runs only once per key within this process. The map
+    // key includes the caller scope: a stored response may contain family
+    // data and must never be shared with a different caller, even if they
+    // somehow send the same key concurrently.
+    const inflightKey = `${idempotencyKey}:${context.caretakerId ?? ''}:${context.familyId ?? ''}`;
+    let inflight = inflightIdempotentRequests.get(inflightKey) as Promise<NextResponse<ApiResponse<T | null>>> | undefined;
     if (!inflight) {
       inflight = (async () => {
         const response = await handlerWithAuth(req, authResult);
@@ -838,13 +842,13 @@ export function withAuthContext<T>(
         }
         return response;
       })();
-      inflightIdempotentRequests.set(idempotencyKey, inflight);
+      inflightIdempotentRequests.set(inflightKey, inflight);
       try {
         // clone per caller: sharing one Response object would break the second
         // caller's body read ("Body has already been read")
         return await inflight.then((r) => r.clone() as NextResponse<ApiResponse<T | null>>);
       } finally {
-        inflightIdempotentRequests.delete(idempotencyKey);
+        inflightIdempotentRequests.delete(inflightKey);
       }
     }
     return inflight.then((r) => r.clone() as NextResponse<ApiResponse<T | null>>);

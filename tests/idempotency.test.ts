@@ -232,6 +232,58 @@ describe('withAuthContext idempotency (offline outbox replay)', () => {
     expect(await r2.json()).toEqual({ success: true, data: { id: 'race-winner' } });
   });
 
+  it('does not share an in-flight execution between different callers sending the same key concurrently', async () => {
+    mocks.logPrisma.idempotencyKey.findUnique.mockResolvedValue(null);
+    const resolvers: Array<(r: NextResponse<any>) => void> = [];
+    const handler = vi.fn(
+      (): Promise<NextResponse<any>> => new Promise<NextResponse<any>>((res) => { resolvers.push(res); })
+    );
+    const route = withAuthContext(handler);
+
+    const account1 = {
+      closed: false, verified: true, betaparticipant: false, trialEnds: null,
+      planExpires: null, planType: 'pro',
+      family: { id: 'fam1', slug: 'my-family' },
+      caretaker: { id: 'ct1', role: 'ADMIN', type: 'ACCOUNT', loginId: 'owner' },
+    };
+    const account2 = {
+      closed: false, verified: true, betaparticipant: false, trialEnds: null,
+      planExpires: null, planType: 'pro',
+      family: { id: 'fam2', slug: 'other-family' },
+      caretaker: { id: 'ct2', role: 'ADMIN', type: 'ACCOUNT', loginId: 'other' },
+    };
+    mocks.prisma.account.findUnique
+      .mockImplementationOnce(async () => account1)
+      .mockImplementation(async () => account2);
+
+    const p1 = route(makeReq('POST', 'key-shared'));
+    const otherToken = jwt.sign(
+      { isAccountAuth: true, accountId: 'acc2', accountEmail: 'b@example.com' },
+      JWT_SECRET
+    );
+    const req2 = new NextRequest('http://localhost/api/feed-log', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${otherToken}`, 'Idempotency-Key': 'key-shared' },
+      body: '{}',
+    });
+    const p2 = route(req2);
+
+    // same key, different caller scope -> two separate handler executions
+    await vi.waitFor(() => expect(handler).toHaveBeenCalledTimes(2));
+    resolvers.forEach((r) =>
+      r(NextResponse.json({ success: true, data: { id: 'x' } }, { status: 201 }))
+    );
+    const [r1, r2] = await Promise.all([p1, p2]);
+
+    expect(r1.status).toBe(201);
+    expect(r2.status).toBe(201);
+    // each response was stored under its own caller context
+    const storedContexts = mocks.logPrisma.idempotencyKey.create.mock.calls.map(
+      (c) => (c[0] as any).data.familyId
+    );
+    expect(storedContexts).toEqual(['fam1', 'fam2']);
+  });
+
   it('ignores the Idempotency-Key header on GET requests', async () => {
     const handler = makeHandler();
     const route = withAuthContext(handler);
