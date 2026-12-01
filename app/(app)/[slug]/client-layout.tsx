@@ -416,6 +416,8 @@ function AppContent({ children }: { children: React.ReactNode }) {
     // Account holders go to the home page with the login modal open,
     // PIN users go to family root (which shows login UI)
     if (navigateToShell({ type: 'loggedOut', reason })) return;
+    // Forced logout / expired session skips /api/auth/logout — still clear cached family data
+    void clearServiceWorkerCaches();
     router.push(logoutDestination({ isAccountAuth, familySlug, reason }));
   };
 
@@ -1087,6 +1089,8 @@ export default function AppLayout({
     // and PIN users to family root (which shows login UI)
     const familySlug = window.location.pathname.split('/')[1];
     if (navigateToShell({ type: 'loggedOut', reason })) return;
+    // Forced logout / expired session skips /api/auth/logout — still clear cached family data
+    void clearServiceWorkerCaches();
     window.location.href = logoutDestination({ isAccountAuth, familySlug, reason });
   };
 

@@ -82,6 +82,12 @@ function createIndexedDBMock() {
       }, 0);
       return request;
     },
+    deleteDatabase: (name: string) => {
+      dbs.delete(name);
+      const request: any = {};
+      setTimeout(() => request.onsuccess && request.onsuccess(), 0);
+      return request;
+    },
     __rows: (name: string) => dbs.get(name) ?? [],
   };
 }
@@ -469,12 +475,15 @@ describe('service worker offline outbox', () => {
     expect(offline!.status).toBe(503);
   });
 
-  it('CLEAR_CACHES drops all app caches and re-precaches the offline page', async () => {
+  it('CLEAR_CACHES drops all app caches AND the outbox, re-precaches /offline and resets the indicator', async () => {
+    await enqueueOne();
+    h.fetchMock.mockClear();
     h.fetchMock.mockResolvedValue(makeResponse('<html>x</html>'));
     await h.fireFetch(req(`${ORIGIN}/my-family/home`, { mode: 'navigate' }));
     await h.fireFetch(req(`${ORIGIN}/_next/static/chunks/a.js`));
     expect(h.store.has('st-v1-pages')).toBe(true);
     expect(h.store.has('st-v1-static')).toBe(true);
+    expect(outboxRows()).toHaveLength(1);
 
     h.fetchMock.mockClear();
     h.fetchMock.mockResolvedValue(makeResponse('<html>offline page</html>'));
@@ -482,6 +491,8 @@ describe('service worker offline outbox', () => {
     expect(h.store.has('st-v1-pages')).toBe(false);
     expect(h.store.has('st-v1-static')).toBe(false);
     expect(h.store.get('st-shell')?.has('/offline')).toBe(true);
+    expect(outboxRows()).toHaveLength(0);
+    expect(h.clientMocks[0].postMessage).toHaveBeenCalledWith({ type: 'OUTBOX_UPDATE', pending: 0, failed: 0 });
   });
 
   it('stale-while-revalidate without a cache entry propagates the network error', async () => {

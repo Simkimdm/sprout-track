@@ -201,6 +201,37 @@ describe('withAuthContext idempotency (offline outbox replay)', () => {
     expect(mocks.logPrisma.idempotencyKey.create).not.toHaveBeenCalled();
   });
 
+  it('does not match a stored response when the query string differs', async () => {
+    mocks.logPrisma.idempotencyKey.findUnique.mockResolvedValue(storedRow());
+    const handler = makeHandler();
+    const route = withAuthContext(handler);
+
+    await route(makeReq('POST', 'key-1', 'http://localhost/api/feed-log?babyId=2'));
+
+    // stored path is '/api/feed-log' (no query) — request has ?babyId=2 → miss
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs the handler only once for concurrent requests with the same key', async () => {
+    mocks.logPrisma.idempotencyKey.findUnique.mockResolvedValue(null);
+    let resolveHandler: ((r: NextResponse<any>) => void) | undefined;
+    const handler = vi.fn(
+      (): Promise<NextResponse<any>> => new Promise<NextResponse<any>>((res) => { resolveHandler = res; })
+    );
+    const route = withAuthContext(handler);
+
+    const p1 = route(makeReq('POST', 'key-race'));
+    const p2 = route(makeReq('POST', 'key-race'));
+    await vi.waitFor(() => expect(handler).toHaveBeenCalledTimes(1));
+    resolveHandler!(NextResponse.json({ success: true, data: { id: 'race-winner' } }, { status: 201 }));
+    const [r1, r2] = await Promise.all([p1, p2]);
+
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(r1.status).toBe(201);
+    expect(await r1.json()).toEqual({ success: true, data: { id: 'race-winner' } });
+    expect(await r2.json()).toEqual({ success: true, data: { id: 'race-winner' } });
+  });
+
   it('ignores the Idempotency-Key header on GET requests', async () => {
     const handler = makeHandler();
     const route = withAuthContext(handler);

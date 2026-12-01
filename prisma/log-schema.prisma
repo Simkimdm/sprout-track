@@ -45,8 +45,10 @@ model ApiLog {
 // (it is a per-request UUID); the contextual match is enforced in code.
 model IdempotencyKey {
   key         String    @id
-  method      String
-  path        String
+  // Defaults let `db push` add these columns to an existing table in place
+  // (no table recreation / data loss of the dedupe history).
+  method      String    @default("")
+  path        String    @default("")
   caretakerId String?
   familyId    String?
   status      Int

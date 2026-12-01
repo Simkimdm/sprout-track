@@ -647,6 +647,10 @@ export function withAccountOwner<T>(
  * @param handler The API route handler function that receives auth context
  * @returns A wrapped handler with authentication check
  */
+// In-flight idempotent requests: concurrent requests carrying the same
+// Idempotency-Key share a single handler execution (see withAuthContext).
+const inflightIdempotentRequests = new Map<string, Promise<NextResponse<any>>>();
+
 export function withAuthContext<T>(
   handler: (req: NextRequest, authContext: AuthResult) => Promise<NextResponse<ApiResponse<T>>>
 ) {
@@ -812,9 +816,10 @@ export function withAuthContext<T>(
         { status: 401 }
       );
     }
+    const url = new URL(req.url);
     const context = {
       method: req.method,
-      path: new URL(req.url).pathname,
+      path: url.pathname + url.search,
       caretakerId: authResult.caretakerId ?? null,
       familyId: authResult.familyId ?? null,
     };
@@ -822,11 +827,27 @@ export function withAuthContext<T>(
     if (cached) {
       return NextResponse.json(cached.body as ApiResponse<T | null>, { status: cached.status });
     }
-    const response = await handlerWithAuth(req, authResult);
-    if (response.status >= 200 && response.status < 300) {
-      await storeIdempotentResponse(idempotencyKey, context, response);
+    // Concurrent requests with the same key share one execution (in-flight
+    // map), so the handler runs only once per key within this process.
+    let inflight = inflightIdempotentRequests.get(idempotencyKey) as Promise<NextResponse<ApiResponse<T | null>>> | undefined;
+    if (!inflight) {
+      inflight = (async () => {
+        const response = await handlerWithAuth(req, authResult);
+        if (response.status >= 200 && response.status < 300) {
+          await storeIdempotentResponse(idempotencyKey, context, response);
+        }
+        return response;
+      })();
+      inflightIdempotentRequests.set(idempotencyKey, inflight);
+      try {
+        // clone per caller: sharing one Response object would break the second
+        // caller's body read ("Body has already been read")
+        return await inflight.then((r) => r.clone() as NextResponse<ApiResponse<T | null>>);
+      } finally {
+        inflightIdempotentRequests.delete(idempotencyKey);
+      }
     }
-    return response;
+    return inflight.then((r) => r.clone() as NextResponse<ApiResponse<T | null>>);
   };
 }
 

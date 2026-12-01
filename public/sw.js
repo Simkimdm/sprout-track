@@ -511,14 +511,29 @@ self.addEventListener('message', (event) => {
     return;
   }
   if (data.type === 'CLEAR_CACHES') {
-    // Logout on a shared device: drop all cached app data so the next user
-    // cannot read family data offline. The public offline page is re-cached.
+    // Logout (explicit or forced/expired session): drop all cached app data
+    // AND the outbox, so the next user on a shared device can neither read the
+    // previous family's data offline nor see orphaned pending entries. Queued
+    // but unsynced entries are sacrificed on logout on purpose — they carry
+    // the previous user's token and family payloads. Only the public offline
+    // page is re-cached.
     event.waitUntil(
       (async () => {
         const keys = await caches.keys();
         await Promise.all(
           keys.map((key) => (key.startsWith(CACHE_PREFIX) ? caches.delete(key) : undefined))
         );
+        await new Promise((resolve) => {
+          try {
+            const del = indexedDB.deleteDatabase(OUTBOX_DB);
+            del.onsuccess = () => resolve(undefined);
+            del.onerror = () => resolve(undefined);
+            del.onblocked = () => resolve(undefined);
+          } catch (error) {
+            resolve(undefined);
+          }
+        });
+        await broadcastOutboxUpdate(); // reports 0/0 to all open tabs
         const cache = await caches.open(SHELL_CACHE);
         try {
           const response = await fetch(OFFLINE_URL, { cache: 'no-store' });
