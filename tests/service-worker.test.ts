@@ -464,6 +464,22 @@ describe('service worker offline outbox', () => {
     expect(outboxRows()[0].status).toBe('pending');
   });
 
+  it('runs only one replay at a time when triggered concurrently (multiple tabs share one worker)', async () => {
+    await enqueueOne();
+    h.fetchMock.mockClear();
+    let resolveFetch: ((r: Response) => void) | undefined;
+    h.fetchMock.mockImplementation(
+      () => new Promise<Response>((res) => { resolveFetch = res; })
+    );
+    const p1 = h.fire('message', { origin: ORIGIN, data: { type: 'REPLAY_OUTBOX' } });
+    const p2 = h.fire('message', { origin: ORIGIN, data: { type: 'REPLAY_OUTBOX' } });
+    await vi.waitFor(() => expect(h.fetchMock).toHaveBeenCalledTimes(1));
+    resolveFetch!(makeResponse('{"success":true}', { headers: { 'Content-Type': 'application/json' } }));
+    await Promise.all([p1, p2]);
+    expect(h.fetchMock).toHaveBeenCalledTimes(1);
+    expect(outboxRows()).toHaveLength(0);
+  });
+
   it('replays on REPLAY_OUTBOX message and answers GET_OUTBOX_STATUS to the sender', async () => {
     await enqueueOne();
     h.fetchMock.mockResolvedValue(makeResponse('{"success":true}', { headers: { 'Content-Type': 'application/json' } }));

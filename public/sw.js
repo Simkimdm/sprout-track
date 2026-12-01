@@ -245,7 +245,22 @@ async function refreshAccessToken() {
   }
 }
 
+// One replay at a time: several tabs share this worker and its outbox, and
+// the sync event plus REPLAY_OUTBOX messages can fire concurrently. The
+// Idempotency-Key dedupes server-side anyway, but a mutex avoids double work.
+let replayInProgress = false;
+
 async function replayOutbox() {
+  if (replayInProgress) return { synced: 0, failed: [] };
+  replayInProgress = true;
+  try {
+    return await doReplayOutbox();
+  } finally {
+    replayInProgress = false;
+  }
+}
+
+async function doReplayOutbox() {
   const entries = (await idbGetAll()).sort((a, b) => a.id - b.id);
   let synced = 0;
   const failed = [];
