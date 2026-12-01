@@ -499,6 +499,25 @@ describe('service worker offline outbox', () => {
     expect(h.clientMocks[0].postMessage).toHaveBeenCalledWith({ type: 'OUTBOX_UPDATE', pending: 0, failed: 0 });
   });
 
+  it('RETRY_FAILED_OUTBOX resets failed entries to pending and replays them (manual retry)', async () => {
+    await enqueueOne(`${ORIGIN}/api/active-activity`, 'POST', '{"type":"SLEEP"}');
+    h.fetchMock.mockClear();
+    h.fetchMock.mockResolvedValueOnce(makeResponse('{"success":false}', { status: 409 }));
+    await h.fire('sync', { tag: SYNC_TAG });
+    expect(outboxRows()[0].status).toBe('failed');
+
+    // user resolved the conflict (e.g. ended the other session) and taps Retry
+    h.fetchMock.mockClear();
+    h.fetchMock.mockResolvedValueOnce(makeResponse('{"success":true}', { headers: { 'Content-Type': 'application/json' } }));
+    await h.fire('message', { origin: ORIGIN, data: { type: 'RETRY_FAILED_OUTBOX' } });
+
+    expect(outboxRows()).toHaveLength(0);
+    expect(h.fetchMock).toHaveBeenCalledTimes(1);
+    const retried = h.fetchMock.mock.calls[0][0] as Request;
+    expect(retried.url).toBe(`${ORIGIN}/api/active-activity`);
+    expect(h.clientMocks[0].postMessage).toHaveBeenCalledWith({ type: 'OUTBOX_RESULT', synced: 1, failed: [] });
+  });
+
   it('a replay in flight during CLEAR_CACHES cannot write an entry back after the wipe', async () => {
     await enqueueOne();
     h.fetchMock.mockClear();

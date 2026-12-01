@@ -507,6 +507,27 @@ self.addEventListener('message', (event) => {
     event.waitUntil(replayOutbox());
     return;
   }
+  if (data.type === 'RETRY_FAILED_OUTBOX') {
+    // Manual retry (OfflineIndicator button): reset failed entries to pending
+    // and replay. No AUTO-retry on 4xx like 409 — that is a semantic conflict
+    // (one active session per baby), not a transient error; auto-retrying
+    // would either fail for the whole session or create a session with a
+    // stale start time. The user decides after resolving the conflict.
+    event.waitUntil(
+      enqueueOutboxTask(async () => {
+        const entries = await idbGetAll();
+        for (const entry of entries) {
+          if (entry.status === 'failed') {
+            entry.status = 'pending';
+            delete entry.error;
+            await idbPut(entry).catch(() => {});
+          }
+        }
+        await broadcastOutboxUpdate();
+        await doReplayOutbox();
+      })
+    );
+  }
   if (data.type === 'GET_OUTBOX_STATUS') {
     event.waitUntil(
       getOutboxCounts().then((counts) => {

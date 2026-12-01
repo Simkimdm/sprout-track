@@ -41,3 +41,24 @@
   height: 1rem;
   flex-shrink: 0;
 }
+
+.offline-indicator-retry {
+  background: transparent;
+  border: 1px solid currentColor;
+  color: inherit;
+  border-radius: 9999px;
+  padding: 0.125rem 0.625rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.offline-indicator-retry:hover {
+  background: rgba(0, 0, 0, 0.08);
+}
+
+html.dark .offline-indicator-retry:hover,
+.offline-indicator-dark .offline-indicator-retry:hover {
+  background: rgba(255, 255, 255, 0.12);
+}

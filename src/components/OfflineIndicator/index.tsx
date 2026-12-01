@@ -45,6 +45,12 @@ export function OfflineIndicator() {
     };
   }, []);
 
+  const retryFailed = () => {
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.controller?.postMessage({ type: 'RETRY_FAILED_OUTBOX' });
+    }
+  };
+
   if (!isOffline && pending === 0 && failed === 0) return null;
 
   let icon = <WifiOff aria-hidden="true" className="offline-indicator-icon" />;
@@ -70,6 +76,11 @@ export function OfflineIndicator() {
     >
       {icon}
       <span>{text}</span>
+      {failed > 0 && (
+        <button type="button" className="offline-indicator-retry" onClick={retryFailed}>
+          {t('Retry')}
+        </button>
+      )}
     </div>
   );
 }

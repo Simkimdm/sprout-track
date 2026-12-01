@@ -67,7 +67,7 @@ Per entry:
 | 2xx | Entry deleted, counted as `synced` |
 | 404 **and** method is DELETE | Already gone (e.g. session ended by another user) → success, entry deleted. 404 on POST/PUT/PATCH = target no longer exists → `failed` |
 | 401 | Refresh access token via `POST /api/auth/refresh-token` (httpOnly cookie) and retry once with the fresh token; if the refresh fails the entry stays **pending** (syncs after the next login) — never `failed` |
-| other 4xx (e.g. 409 active-session conflict) | Kept as `failed`, surfaced via `OUTBOX_RESULT`; never auto-retried |
+| other 4xx (e.g. 409 active-session conflict) | Kept as `failed`, surfaced via `OUTBOX_RESULT` + red `OfflineIndicator` with a **Retry** button; **never auto-retried** (see below) |
 | 5xx / network error | Processing stops; entries stay pending for the next sync |
 
 After each run the worker broadcasts `OUTBOX_UPDATE {pending, failed}` (drives the `OfflineIndicator` pill) and, if anything changed, `OUTBOX_RESULT {synced, failed[]}`.
@@ -112,6 +112,8 @@ on that device, red banner in the OfflineIndicator, no auto-retry.
 ```
 
 This is the *only* hard conflict: the server enforces one active session per baby. All regular logs (feed/diaper/sleep/bath/…) have no such constraint and merge cleanly by time.
+
+**Why no auto-retry on 409:** the conflict is semantic, not transient — the winning session may stay active for hours (a sleep). Auto-retrying would either keep failing for the whole session and then suddenly create a session with a stale start time, or need to kill the other user's session (unacceptable cross-user behavior). Instead the losing device shows a red banner with a **Retry** button (`RETRY_FAILED_OUTBOX` message → failed entries reset to `pending` and replayed): after the user resolves the conflict (e.g. ends the other session or logs the event as a regular timed entry), one tap syncs it.
 
 ### What protects the data
 
