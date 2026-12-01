@@ -527,6 +527,7 @@ self.addEventListener('message', (event) => {
         await doReplayOutbox();
       })
     );
+    return;
   }
   if (data.type === 'GET_OUTBOX_STATUS') {
     event.waitUntil(
