@@ -417,8 +417,10 @@ function AppContent({ children }: { children: React.ReactNode }) {
     // PIN users go to family root (which shows login UI)
     // Forced logout / expired session skips /api/auth/logout — still clear cached
     // family data, and BEFORE navigateToShell's early return so the native
-    // WebView clears its caches too.
-    void clearServiceWorkerCaches();
+    // WebView clears its caches too. The outbox is KEPT (keepOutbox): unsynced
+    // offline entries must not be lost on an automatic logout — they sync after
+    // the next login as the same user.
+    void clearServiceWorkerCaches(true);
     if (navigateToShell({ type: 'loggedOut', reason })) return;
     router.push(logoutDestination({ isAccountAuth, familySlug, reason }));
   };
@@ -1092,8 +1094,10 @@ export default function AppLayout({
     const familySlug = window.location.pathname.split('/')[1];
     // Forced logout / expired session skips /api/auth/logout — still clear cached
     // family data, and BEFORE navigateToShell's early return so the native
-    // WebView clears its caches too.
-    void clearServiceWorkerCaches();
+    // WebView clears its caches too. The outbox is KEPT (keepOutbox): unsynced
+    // offline entries must not be lost on an automatic logout — they sync after
+    // the next login as the same user.
+    void clearServiceWorkerCaches(true);
     if (navigateToShell({ type: 'loggedOut', reason })) return;
     window.location.href = logoutDestination({ isAccountAuth, familySlug, reason });
   };

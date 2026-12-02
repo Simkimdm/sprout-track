@@ -566,12 +566,15 @@ self.addEventListener('message', (event) => {
     return;
   }
   if (data.type === 'CLEAR_CACHES') {
-    // Logout (explicit or forced/expired session): drop all cached app data
-    // AND the outbox, so the next user on a shared device can neither read the
-    // previous family's data offline nor see orphaned pending entries. Queued
-    // but unsynced entries are sacrificed on logout on purpose — they carry
-    // the previous user's token and family payloads. Only the public offline
+    // Logout: drop all cached app data so the next user on a shared device
+    // cannot read the previous family's data offline. Only the public offline
     // page is re-cached.
+    // Outbox: wiped on EXPLICIT logout (the user chose to end the session on
+    // this device). On FORCED/auto logout (idle timeout, expired session —
+    // possibly offline) keepOutbox=true keeps pending entries so they sync
+    // after the next login as the same user (tokens are never persisted in
+    // the outbox; a replay under a different user fails the family check).
+    const keepOutbox = !!(data && data.keepOutbox);
     event.waitUntil(
       (async () => {
         const keys = await caches.keys();
@@ -584,10 +587,12 @@ self.addEventListener('message', (event) => {
         // a replay that is currently in flight finishes first and its writes
         // are wiped too.
         await enqueueOutboxTask(async () => {
-          await runOutboxTx('readwrite', (store) => store.clear()).catch((error) => {
-            console.warn('SW outbox clear failed:', error);
-          });
-          await broadcastOutboxUpdate(); // reports 0/0 to all open tabs
+          if (!keepOutbox) {
+            await runOutboxTx('readwrite', (store) => store.clear()).catch((error) => {
+              console.warn('SW outbox clear failed:', error);
+            });
+          }
+          await broadcastOutboxUpdate(); // 0/0 after a wipe, real counts when kept
         });
         const cache = await caches.open(SHELL_CACHE);
         try {

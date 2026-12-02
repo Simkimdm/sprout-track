@@ -124,12 +124,16 @@ export async function syncServiceWorkerCacheVersion(): Promise<void> {
  * Ask the service worker to drop all cached app data. Called on logout so a
  * shared device's next user cannot read the previous family's data offline.
  */
-export async function clearServiceWorkerCaches(): Promise<void> {
+export async function clearServiceWorkerCaches(keepOutbox = false): Promise<void> {
   if (!('serviceWorker' in navigator)) return;
   try {
-    navigator.serviceWorker.controller?.postMessage({ type: 'CLEAR_CACHES' });
+    // keepOutbox=true is used on forced/auto logout (idle timeout, expired
+    // session): caches are wiped, but pending offline entries survive and
+    // sync after the next login. Explicit logout wipes everything.
+    const message = { type: 'CLEAR_CACHES', keepOutbox };
+    navigator.serviceWorker.controller?.postMessage(message);
     const registration = await navigator.serviceWorker.ready;
-    registration.active?.postMessage({ type: 'CLEAR_CACHES' });
+    registration.active?.postMessage(message);
   } catch (error) {
     console.warn('Failed to clear service worker caches:', error);
   }

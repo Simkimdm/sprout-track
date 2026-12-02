@@ -545,6 +545,26 @@ describe('service worker offline outbox', () => {
     expect(h.clientMocks[0].postMessage).toHaveBeenCalledWith({ type: 'OUTBOX_RESULT', synced: 1, failed: [] });
   });
 
+  it('CLEAR_CACHES with keepOutbox (forced/auto logout) wipes caches but keeps pending entries', async () => {
+    await enqueueOne();
+    h.fetchMock.mockClear();
+    h.fetchMock.mockResolvedValue(makeResponse('<html>x</html>'));
+    await h.fireFetch(req(`${ORIGIN}/my-family/home`, { mode: 'navigate' }));
+    expect(h.store.has('st-v1-pages')).toBe(true);
+    expect(outboxRows()).toHaveLength(1);
+
+    h.fetchMock.mockClear();
+    h.fetchMock.mockResolvedValue(makeResponse('<html>offline page</html>'));
+    await h.fire('message', { origin: ORIGIN, data: { type: 'CLEAR_CACHES', keepOutbox: true } });
+
+    expect(h.store.has('st-v1-pages')).toBe(false); // caches wiped
+    expect(h.store.get('st-shell')?.has('/offline')).toBe(true);
+    expect(outboxRows()).toHaveLength(1); // pending entry survives auto-logout
+    expect(outboxRows()[0].status).toBe('pending');
+    // broadcast reports the real count, not 0/0
+    expect(h.clientMocks[0].postMessage).toHaveBeenCalledWith({ type: 'OUTBOX_UPDATE', pending: 1, failed: 0 });
+  });
+
   it('a replay in flight during CLEAR_CACHES cannot write an entry back after the wipe', async () => {
     await enqueueOne();
     h.fetchMock.mockClear();
