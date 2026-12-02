@@ -59,7 +59,10 @@ async function purgeOutdatedCaches() {
 // ---------------------------------------------------------------------------
 
 const OUTBOX_DB = 'sprout-track-outbox';
+const OUTBOX_DB_VERSION = 2;
 const OUTBOX_STORE = 'requests';
+const OUTBOX_META_STORE = 'meta'; // key/value, e.g. the outbox owner (session identity)
+const OUTBOX_OWNER_KEY = 'owner';
 const OUTBOX_SYNC_TAG = 'sprout-track-outbox-sync';
 // Auth and external webhook endpoints are never queued.
 const OUTBOX_EXCLUDED_PREFIXES = ['/api/auth/', '/api/hooks/'];
@@ -85,11 +88,14 @@ function isOutboxExcluded(pathname) {
 
 function openOutboxDb() {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(OUTBOX_DB, 1);
+    const request = indexedDB.open(OUTBOX_DB, OUTBOX_DB_VERSION);
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains(OUTBOX_STORE)) {
         db.createObjectStore(OUTBOX_STORE, { keyPath: 'id', autoIncrement: true });
+      }
+      if (!db.objectStoreNames.contains(OUTBOX_META_STORE)) {
+        db.createObjectStore(OUTBOX_META_STORE, { keyPath: 'k' });
       }
     };
     request.onsuccess = () => resolve(request.result);
@@ -97,12 +103,12 @@ function openOutboxDb() {
   });
 }
 
-function runOutboxTx(mode, fn) {
+function runOutboxTx(storeName, mode, fn) {
   return openOutboxDb().then(
     (db) =>
       new Promise((resolve, reject) => {
-        const tx = db.transaction(OUTBOX_STORE, mode);
-        const store = tx.objectStore(OUTBOX_STORE);
+        const tx = db.transaction(storeName, mode);
+        const store = tx.objectStore(storeName);
         const result = fn(store);
         tx.oncomplete = () => {
           db.close();
@@ -117,11 +123,11 @@ function runOutboxTx(mode, fn) {
 }
 
 function idbAdd(entry) {
-  return runOutboxTx('readwrite', (store) => store.add(entry));
+  return runOutboxTx(OUTBOX_STORE, 'readwrite', (store) => store.add(entry));
 }
 
 function idbPut(entry) {
-  return runOutboxTx('readwrite', (store) => store.put(entry));
+  return runOutboxTx(OUTBOX_STORE, 'readwrite', (store) => store.put(entry));
 }
 
 // The bearer token is attached in-memory at replay time and must never be
@@ -132,13 +138,31 @@ function idbPutSanitized(entry) {
 }
 
 function idbDelete(id) {
-  return runOutboxTx('readwrite', (store) => store.delete(id));
+  return runOutboxTx(OUTBOX_STORE, 'readwrite', (store) => store.delete(id));
 }
 
 function idbGetAll() {
-  return runOutboxTx('readonly', (store) => store.getAll()).then(
+  return runOutboxTx(OUTBOX_STORE, 'readonly', (store) => store.getAll()).then(
     (entries) => entries || []
   );
+}
+
+function idbMetaGet(k) {
+  return runOutboxTx(OUTBOX_META_STORE, 'readonly', (store) => store.get(k)).then(
+    (result) => result || null
+  );
+}
+
+function idbMetaPut(k, value) {
+  return runOutboxTx(OUTBOX_META_STORE, 'readwrite', (store) => store.put({ k, ...value }));
+}
+
+function getOutboxOwner() {
+  return idbMetaGet(OUTBOX_OWNER_KEY).catch(() => null);
+}
+
+async function setOutboxOwner(owner) {
+  await idbMetaPut(OUTBOX_OWNER_KEY, owner).catch(() => {});
 }
 
 async function getOutboxCounts() {
@@ -530,6 +554,26 @@ self.addEventListener('message', (event) => {
     event.waitUntil(replayOutbox());
     return;
   }
+  if (data.type === 'SET_OUTBOX_OWNER') {
+    // The page reports the session identity (from the JWT) on app load. If a
+    // DIFFERENT caretaker/family logs in on this device, wipe the outbox:
+    // queued payloads must not survive at rest across users on shared devices.
+    event.waitUntil(
+      enqueueOutboxTask(async () => {
+        const owner = {
+          caretakerId: typeof data.caretakerId === 'string' ? data.caretakerId : null,
+          familyId: typeof data.familyId === 'string' ? data.familyId : null,
+        };
+        const current = await getOutboxOwner();
+        if (current && (current.caretakerId !== owner.caretakerId || current.familyId !== owner.familyId)) {
+          await runOutboxTx(OUTBOX_STORE, 'readwrite', (store) => store.clear()).catch(() => {});
+        }
+        await setOutboxOwner(owner);
+        await broadcastOutboxUpdate();
+      })
+    );
+    return;
+  }
   if (data.type === 'RETRY_FAILED_OUTBOX') {
     // Manual retry (OfflineIndicator button): reset failed entries to pending
     // and replay. No AUTO-retry on 4xx like 409 — that is a semantic conflict
@@ -588,9 +632,10 @@ self.addEventListener('message', (event) => {
         // are wiped too.
         await enqueueOutboxTask(async () => {
           if (!keepOutbox) {
-            await runOutboxTx('readwrite', (store) => store.clear()).catch((error) => {
+            await runOutboxTx(OUTBOX_STORE, 'readwrite', (store) => store.clear()).catch((error) => {
               console.warn('SW outbox clear failed:', error);
             });
+            await runOutboxTx(OUTBOX_META_STORE, 'readwrite', (store) => store.delete(OUTBOX_OWNER_KEY)).catch(() => {});
           }
           await broadcastOutboxUpdate(); // 0/0 after a wipe, real counts when kept
         });

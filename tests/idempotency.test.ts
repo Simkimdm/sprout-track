@@ -287,6 +287,30 @@ describe('withAuthContext idempotency (offline outbox replay)', () => {
     expect(storedContexts).toEqual(['fam1', 'fam2']);
   });
 
+  it('enforces the per-caller key cap only on the 1% maintenance roll', async () => {
+    mocks.logPrisma.idempotencyKey.findUnique.mockResolvedValue(null);
+    const handler = makeHandler();
+    const route = withAuthContext(handler);
+
+    // 99% of writes: no count/findMany overhead
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    await route(makeReq('POST', 'key-cap-1'));
+    expect(mocks.logPrisma.idempotencyKey.count).not.toHaveBeenCalled();
+
+    // 1% roll: cap check runs, over the cap the caller's oldest rows are dropped
+    mocks.logPrisma.idempotencyKey.count.mockResolvedValue(600);
+    mocks.logPrisma.idempotencyKey.findMany.mockResolvedValue(
+      Array.from({ length: 50 }, (_, i) => ({ key: `old-${i}` }))
+    );
+    randomSpy.mockReturnValue(0.001);
+    await route(makeReq('POST', 'key-cap-2'));
+    expect(mocks.logPrisma.idempotencyKey.count).toHaveBeenCalled();
+    expect(mocks.logPrisma.idempotencyKey.deleteMany).toHaveBeenCalledWith({
+      where: { key: { in: expect.arrayContaining(['old-0', 'old-49']) } },
+    });
+    randomSpy.mockRestore();
+  });
+
   it('ignores the Idempotency-Key header on GET requests', async () => {
     const handler = makeHandler();
     const route = withAuthContext(handler);

@@ -36,40 +36,63 @@ function req(url: string, init: FakeReqInit = {}): any {
 }
 
 function createIndexedDBMock() {
-  const dbs = new Map<string, any[]>();
+  const dbs = new Map<string, Map<string, any[]>>();
   let autoId = 1;
 
   function makeDb(name: string) {
     return {
-      objectStoreNames: { contains: () => true },
-      createObjectStore: () => {},
-      transaction: () => {
-        const rows = dbs.get(name)!;
+      objectStoreNames: { contains: (s: string) => dbs.get(name)!.has(s) },
+      createObjectStore: (s: string) => {
+        dbs.get(name)!.set(s, []);
+      },
+      transaction: (storeName: string) => {
+        // real IDB throws NotFoundError synchronously when the store is missing
+        if (!dbs.get(name)!.has(storeName)) {
+          const err = new Error(`NotFoundError: object store '${storeName}' does not exist`);
+          err.name = 'NotFoundError';
+          throw err;
+        }
+        const rows = dbs.get(name)!.get(storeName)!;
         const tx: any = {};
-        tx.objectStore = () => ({
+        tx.objectStore = (s: string) => {
+          // real IDB throws NotFoundError when the store is outside the tx scope
+          if (s !== storeName) {
+            const err = new Error(`NotFoundError: '${s}' is not in this transaction's scope`);
+            err.name = 'NotFoundError';
+            throw err;
+          }
+          return {
           add: (entry: any) => {
             entry.id = autoId++;
             rows.push(entry);
             return { result: entry.id };
           },
           put: (entry: any) => {
-            const i = rows.findIndex((r) => r.id === entry.id);
-            if (i >= 0) rows[i] = entry;
-            else rows.push(entry);
-            return { result: entry.id };
+            if (entry.k !== undefined) {
+              const i = rows.findIndex((r) => r.k === entry.k);
+              if (i >= 0) rows[i] = entry;
+              else rows.push(entry);
+            } else {
+              const i = rows.findIndex((r) => r.id === entry.id);
+              if (i >= 0) rows[i] = entry;
+              else rows.push(entry);
+            }
+            return { result: entry.id ?? entry.k };
           },
-          delete: (id: number) => {
-            const i = rows.findIndex((r) => r.id === id);
+          delete: (id: any) => {
+            const i = rows.findIndex((r) => r.id === id || r.k === id);
             if (i >= 0) rows.splice(i, 1);
             return { result: undefined };
           },
+          get: (k: any) => ({ result: rows.find((r) => r.k === k) }),
           // real IDB returns structured clones — in-memory header mutations must not leak back
           getAll: () => ({ result: rows.map((r) => structuredClone(r)) }),
           clear: () => {
             rows.length = 0;
             return { result: undefined };
           },
-        });
+          };
+        };
         setTimeout(() => tx.oncomplete && tx.oncomplete(), 0);
         return tx;
       },
@@ -79,10 +102,11 @@ function createIndexedDBMock() {
 
   return {
     open: (name: string) => {
-      if (!dbs.has(name)) dbs.set(name, []);
+      if (!dbs.has(name)) dbs.set(name, new Map());
       const request: any = {};
       setTimeout(() => {
         request.result = makeDb(name);
+        request.onupgradeneeded && request.onupgradeneeded();
         request.onsuccess && request.onsuccess();
       }, 0);
       return request;
@@ -93,7 +117,7 @@ function createIndexedDBMock() {
       setTimeout(() => request.onsuccess && request.onsuccess(), 0);
       return request;
     },
-    __rows: (name: string) => dbs.get(name) ?? [],
+    __rows: (name: string) => dbs.get(name)?.get('requests') ?? [],
   };
 }
 
@@ -543,6 +567,22 @@ describe('service worker offline outbox', () => {
     expect(retried.url).toBe(`${ORIGIN}/api/active-activity`);
     expect(retried.headers.get('authorization')).toBe('Bearer fresh-token');
     expect(h.clientMocks[0].postMessage).toHaveBeenCalledWith({ type: 'OUTBOX_RESULT', synced: 1, failed: [] });
+  });
+
+  it('SET_OUTBOX_OWNER keeps entries for the same user but wipes the outbox for a different caretaker/family', async () => {
+    await enqueueOne();
+    // first app load: owner ct1/fam1 — entries stay
+    await h.fire('message', { origin: ORIGIN, data: { type: 'SET_OUTBOX_OWNER', caretakerId: 'ct1', familyId: 'fam1' } });
+    expect(outboxRows()).toHaveLength(1);
+
+    // same user again — still kept
+    await h.fire('message', { origin: ORIGIN, data: { type: 'SET_OUTBOX_OWNER', caretakerId: 'ct1', familyId: 'fam1' } });
+    expect(outboxRows()).toHaveLength(1);
+
+    // a different user logs in on this shared device — outbox wiped
+    await h.fire('message', { origin: ORIGIN, data: { type: 'SET_OUTBOX_OWNER', caretakerId: 'ct2', familyId: 'fam2' } });
+    expect(outboxRows()).toHaveLength(0);
+    expect(h.clientMocks[0].postMessage).toHaveBeenCalledWith({ type: 'OUTBOX_UPDATE', pending: 0, failed: 0 });
   });
 
   it('CLEAR_CACHES with keepOutbox (forced/auto logout) wipes caches but keeps pending entries', async () => {

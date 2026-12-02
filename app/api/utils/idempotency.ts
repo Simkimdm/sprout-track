@@ -81,26 +81,26 @@ export async function storeIdempotentResponse(
         body: JSON.stringify({ success: true, idempotentReplay: true }),
       },
     });
-    // Per-caller cap: drop this caller's oldest rows when over the limit.
-    const count = await logPrisma.idempotencyKey.count({
-      where: { caretakerId: context.caretakerId },
-    });
-    if (count > MAX_KEYS_PER_CALLER) {
-      const oldest = await logPrisma.idempotencyKey.findMany({
-        where: { caretakerId: context.caretakerId },
-        orderBy: { createdAt: 'asc' },
-        take: Math.max(1, Math.floor(MAX_KEYS_PER_CALLER * 0.1)),
-        select: { key: true },
-      });
-      await logPrisma.idempotencyKey.deleteMany({
-        where: { key: { in: oldest.map((r) => r.key) } },
-      });
-    }
-    // Opportunistic cleanup of expired keys.
+    // Opportunistic maintenance (1% of writes) — keeps per-request overhead at
+    // just the single INSERT: TTL cleanup + per-caller cap enforcement.
     if (Math.random() < 0.01) {
       await logPrisma.idempotencyKey.deleteMany({
         where: { createdAt: { lt: new Date(Date.now() - IDEMPOTENCY_TTL_MS) } },
       });
+      const count = await logPrisma.idempotencyKey.count({
+        where: { caretakerId: context.caretakerId },
+      });
+      if (count > MAX_KEYS_PER_CALLER) {
+        const oldest = await logPrisma.idempotencyKey.findMany({
+          where: { caretakerId: context.caretakerId },
+          orderBy: { createdAt: 'asc' },
+          take: Math.max(1, Math.floor(MAX_KEYS_PER_CALLER * 0.1)),
+          select: { key: true },
+        });
+        await logPrisma.idempotencyKey.deleteMany({
+          where: { key: { in: oldest.map((r) => r.key) } },
+        });
+      }
     }
   } catch (error) {
     // A unique-constraint failure means the same key is being processed

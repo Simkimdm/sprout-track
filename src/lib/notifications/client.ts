@@ -121,6 +121,40 @@ export async function syncServiceWorkerCacheVersion(): Promise<void> {
 }
 
 /**
+ * Decode the session identity (caretaker/family) from the JWT in localStorage.
+ */
+function getTokenIdentity(): { caretakerId: string | null; familyId: string | null } | null {
+  try {
+    const token = localStorage.getItem('authToken');
+    if (!token || !token.includes('.')) return null;
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return {
+      caretakerId: typeof payload.id === 'string' ? payload.id : null,
+      familyId: typeof payload.familyId === 'string' ? payload.familyId : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Tell the service worker which caretaker/family the current session belongs to.
+ * On app load: if a different user logged in since entries were queued, the
+ * worker wipes the outbox (shared-device data-at-rest protection).
+ */
+export async function syncOutboxOwner(): Promise<void> {
+  if (!('serviceWorker' in navigator)) return;
+  const identity = getTokenIdentity();
+  if (!identity) return;
+  try {
+    const registration = await navigator.serviceWorker.ready;
+    registration.active?.postMessage({ type: 'SET_OUTBOX_OWNER', ...identity });
+  } catch (error) {
+    console.warn('Failed to sync outbox owner:', error);
+  }
+}
+
+/**
  * Ask the service worker to drop all cached app data. Called on logout so a
  * shared device's next user cannot read the previous family's data offline.
  */
@@ -165,6 +199,7 @@ export async function registerPwaServiceWorker(): Promise<void> {
       void syncServiceWorkerCacheVersion();
     });
     await syncServiceWorkerCacheVersion();
+    await syncOutboxOwner();
   } catch (error) {
     console.warn('PWA service worker registration failed:', error);
   }
