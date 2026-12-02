@@ -78,7 +78,7 @@ After each run the worker broadcasts `OUTBOX_UPDATE {pending, failed}` (drives t
 
 1. **Authenticates first** — unauthenticated requests get 401 before any lookup (the stored response can contain family data).
 2. Looks up the key and returns the stored response **only if** key + `caretakerId` + `familyId` + method + path (incl. query string) all match **and** the row is younger than 48 h (TTL enforced at lookup time; expired rows are deleted and treated as absent).
-3. Otherwise runs the handler once (concurrent same-key requests in one process share a single execution via an in-flight map; each caller gets a cloned response) and stores the first 2xx response with the caller context.
+3. Otherwise runs the handler once (concurrent same-key requests in one process share a single execution via an in-flight map; each caller gets a cloned response) and stores the first 2xx response with the caller context. **Only the status + a minimal marker body are persisted** (full mutation responses can contain family/child data — they are not written to the log DB), and stored keys are **capped per caller** (500; the caller's oldest rows are dropped beyond the cap) since the key is client-controlled.
 
 ## Multiple devices of the same family syncing at once
 
@@ -135,6 +135,7 @@ This is the *only* hard conflict: the server enforces one active session per bab
 | Quota error while writing cache | Never breaks the network response (`putInCache` swallows errors) |
 | Cache put fails / SWR without cache entry | Network error propagates (no `undefined` responses) |
 | Replay while still offline | Stops at first network error, everything stays pending |
+| Bearer token at rest | The outbox never stores the `authorization` header (denylist at enqueue, stripped again on every write-back); at replay a fresh token is attached **in-memory only** via the refresh cookie |
 | Same event logged on two devices by accident | Two entries (same as online today; keys are per request, not per event) |
 | Safari/Firefox (no Background Sync) | Replay via `REPLAY_OUTBOX` on window `online` and on app load |
 

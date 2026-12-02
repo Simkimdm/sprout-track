@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
       create: vi.fn(() => Promise.resolve()),
       delete: vi.fn(() => Promise.resolve()),
       deleteMany: vi.fn(() => Promise.resolve()),
+      count: vi.fn(() => Promise.resolve(0)),
+      findMany: vi.fn(() => Promise.resolve([])),
     },
   },
 }));
@@ -185,7 +187,8 @@ describe('withAuthContext idempotency (offline outbox replay)', () => {
       familyId: 'fam1',
       status: 201,
     });
-    expect(JSON.parse(stored.body)).toEqual({ success: true, data: { id: 'created-1' } });
+    // only a minimal marker body is persisted — never the full response body
+    expect(JSON.parse(stored.body)).toEqual({ success: true, idempotentReplay: true });
   });
 
   it('does not store error responses', async () => {

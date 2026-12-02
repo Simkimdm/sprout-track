@@ -63,7 +63,8 @@ function createIndexedDBMock() {
             if (i >= 0) rows.splice(i, 1);
             return { result: undefined };
           },
-          getAll: () => ({ result: rows.map((r) => ({ ...r })) }),
+          // real IDB returns structured clones — in-memory header mutations must not leak back
+          getAll: () => ({ result: rows.map((r) => structuredClone(r)) }),
           clear: () => {
             rows.length = 0;
             return { result: undefined };
@@ -337,6 +338,21 @@ describe('service worker offline outbox', () => {
 
   const outboxRows = () => h.idbMock.__rows('sprout-track-outbox');
 
+  // Routes the replay-time fetch mock: proactive refresh-token call vs entry calls.
+  function routeFetch(entryImpl: (input: any) => Response, token = 'fresh-token') {
+    h.fetchMock.mockImplementation((input: any) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url === '/api/auth/refresh-token') {
+        return Promise.resolve(
+          makeResponse(JSON.stringify({ success: true, data: { token } }), {
+            headers: { 'Content-Type': 'application/json' },
+          })
+        );
+      }
+      return Promise.resolve(entryImpl(input));
+    });
+  }
+
   async function enqueueOne(url = `${ORIGIN}/api/feed-log?babyId=1`, method = 'POST', body = '{"type":"BREAST"}') {
     h.fetchMock.mockRejectedValueOnce(new Error('offline'));
     const res = await h.fireFetch(req(url, { method, body, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer old-token' } }));
@@ -356,7 +372,7 @@ describe('service worker offline outbox', () => {
     expect(entry.body).toBe('{"type":"BREAST"}');
     expect(entry.status).toBe('pending');
     expect(entry.headers['Idempotency-Key']).toMatch(/^[0-9a-f-]{36}$/);
-    expect(entry.headers['authorization']).toBe('Bearer old-token');
+    expect(entry.headers['authorization']).toBeUndefined(); // token is never persisted
 
     expect(h.syncRegister).toHaveBeenCalledWith(SYNC_TAG);
     expect(h.clientMocks[0].postMessage).toHaveBeenCalledWith({ type: 'OUTBOX_UPDATE', pending: 1, failed: 0 });
@@ -395,15 +411,17 @@ describe('service worker offline outbox', () => {
     const key1 = outboxRows()[0].headers['Idempotency-Key'];
 
     h.fetchMock.mockClear();
-    h.fetchMock.mockResolvedValue(makeResponse('{"success":true}', { headers: { 'Content-Type': 'application/json' } }));
+    routeFetch(() => makeResponse('{"success":true}', { headers: { 'Content-Type': 'application/json' } }));
     await h.fire('sync', { tag: SYNC_TAG });
 
-    expect(h.fetchMock).toHaveBeenCalledTimes(2);
-    const [first, second] = h.fetchMock.mock.calls.map((c) => c[0] as Request);
+    // calls: [0] proactive refresh-token, [1] feed-log, [2] diaper-log
+    expect(h.fetchMock).toHaveBeenCalledTimes(3);
+    const [first, second] = h.fetchMock.mock.calls.slice(1).map((c) => c[0] as Request);
     expect(first.url).toBe(`${ORIGIN}/api/feed-log?babyId=1`);
     expect(second.url).toBe(`${ORIGIN}/api/diaper-log?babyId=1`);
     expect(first.method).toBe('POST');
     expect(first.headers.get('Idempotency-Key')).toBe(key1);
+    expect(first.headers.get('authorization')).toBe('Bearer fresh-token'); // re-attached at replay, not persisted
     expect(await first.text()).toBe('{"a":1}');
 
     expect(outboxRows()).toHaveLength(0);
@@ -414,12 +432,14 @@ describe('service worker offline outbox', () => {
     await enqueueOne(`${ORIGIN}/api/active-activity`, 'POST', '{"type":"SLEEP"}');
 
     h.fetchMock.mockClear();
-    h.fetchMock.mockResolvedValueOnce(makeResponse('{"success":false,"error":"exists"}', { status: 409, headers: { 'Content-Type': 'application/json' } }));
+    routeFetch(() => makeResponse('{"success":false,"error":"exists"}', { status: 409, headers: { 'Content-Type': 'application/json' } }));
     await h.fire('sync', { tag: SYNC_TAG });
 
     expect(outboxRows()).toHaveLength(1);
     expect(outboxRows()[0].status).toBe('failed');
     expect(outboxRows()[0].error).toBe(409);
+    // the replay-attached token must never be persisted, even when marking failed
+    expect(outboxRows()[0].headers['authorization']).toBeUndefined();
     expect(h.clientMocks[0].postMessage).toHaveBeenCalledWith({
       type: 'OUTBOX_RESULT',
       synced: 0,
@@ -428,7 +448,7 @@ describe('service worker offline outbox', () => {
 
     // A later sync must not retry the failed entry.
     h.fetchMock.mockClear();
-    h.fetchMock.mockResolvedValue(makeResponse('{"success":true}'));
+    routeFetch(() => makeResponse('{"success":true}'));
     await h.fire('sync', { tag: SYNC_TAG });
     expect(h.fetchMock).not.toHaveBeenCalled();
     expect(outboxRows()[0].status).toBe('failed');
@@ -437,7 +457,7 @@ describe('service worker offline outbox', () => {
   it('treats 404 on a DELETE replay as already-applied and deletes the entry', async () => {
     await enqueueOne(`${ORIGIN}/api/active-activity/abc`, 'DELETE');
     h.fetchMock.mockClear();
-    h.fetchMock.mockResolvedValueOnce(makeResponse('{"success":false}', { status: 404 }));
+    routeFetch(() => makeResponse('{"success":false}', { status: 404 }));
     await h.fire('sync', { tag: SYNC_TAG });
     expect(outboxRows()).toHaveLength(0);
   });
@@ -445,7 +465,7 @@ describe('service worker offline outbox', () => {
   it('treats 404 on a POST replay as failed (target no longer exists), not as success', async () => {
     await enqueueOne(`${ORIGIN}/api/feed-log`, 'POST', '{"x":1}');
     h.fetchMock.mockClear();
-    h.fetchMock.mockResolvedValueOnce(makeResponse('{"success":false}', { status: 404 }));
+    routeFetch(() => makeResponse('{"success":false}', { status: 404 }));
     await h.fire('sync', { tag: SYNC_TAG });
     expect(outboxRows()).toHaveLength(1);
     expect(outboxRows()[0].status).toBe('failed');
@@ -455,8 +475,13 @@ describe('service worker offline outbox', () => {
   it('keeps entries pending on 401 when the token refresh fails (re-login will sync them)', async () => {
     await enqueueOne();
     h.fetchMock.mockClear();
-    h.fetchMock.mockResolvedValueOnce(makeResponse('{"success":false}', { status: 401 }));
-    h.fetchMock.mockResolvedValueOnce(makeResponse('{"success":false,"error":"No refresh token"}', { status: 401 })); // refresh fails
+    h.fetchMock.mockImplementation((input: any) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url === '/api/auth/refresh-token') {
+        return Promise.resolve(makeResponse('{"success":false,"error":"No refresh token"}', { status: 401 }));
+      }
+      return Promise.resolve(makeResponse('{"success":false}', { status: 401 }));
+    });
     await h.fire('sync', { tag: SYNC_TAG });
     expect(outboxRows()).toHaveLength(1);
     expect(outboxRows()[0].status).toBe('pending');
@@ -502,19 +527,21 @@ describe('service worker offline outbox', () => {
   it('RETRY_FAILED_OUTBOX resets failed entries to pending and replays them (manual retry)', async () => {
     await enqueueOne(`${ORIGIN}/api/active-activity`, 'POST', '{"type":"SLEEP"}');
     h.fetchMock.mockClear();
-    h.fetchMock.mockResolvedValueOnce(makeResponse('{"success":false}', { status: 409 }));
+    routeFetch(() => makeResponse('{"success":false}', { status: 409 }));
     await h.fire('sync', { tag: SYNC_TAG });
     expect(outboxRows()[0].status).toBe('failed');
 
     // user resolved the conflict (e.g. ended the other session) and taps Retry
     h.fetchMock.mockClear();
-    h.fetchMock.mockResolvedValueOnce(makeResponse('{"success":true}', { headers: { 'Content-Type': 'application/json' } }));
+    routeFetch(() => makeResponse('{"success":true}', { headers: { 'Content-Type': 'application/json' } }));
     await h.fire('message', { origin: ORIGIN, data: { type: 'RETRY_FAILED_OUTBOX' } });
 
     expect(outboxRows()).toHaveLength(0);
-    expect(h.fetchMock).toHaveBeenCalledTimes(1);
-    const retried = h.fetchMock.mock.calls[0][0] as Request;
+    // calls: [0] proactive refresh, [1] the retried entry
+    expect(h.fetchMock).toHaveBeenCalledTimes(2);
+    const retried = h.fetchMock.mock.calls[1][0] as Request;
     expect(retried.url).toBe(`${ORIGIN}/api/active-activity`);
+    expect(retried.headers.get('authorization')).toBe('Bearer fresh-token');
     expect(h.clientMocks[0].postMessage).toHaveBeenCalledWith({ type: 'OUTBOX_RESULT', synced: 1, failed: [] });
   });
 
@@ -522,15 +549,19 @@ describe('service worker offline outbox', () => {
     await enqueueOne();
     h.fetchMock.mockClear();
     let resolveReplay: ((r: Response) => void) | undefined;
-    let call = 0;
-    h.fetchMock.mockImplementation(() => {
-      call++;
-      if (call === 1) return new Promise<Response>((res) => { resolveReplay = res; });
+    let entryCalls = 0;
+    h.fetchMock.mockImplementation((input: any) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url === '/api/auth/refresh-token') {
+        return Promise.resolve(makeResponse(JSON.stringify({ success: true, data: { token: 't' } })));
+      }
+      entryCalls++;
+      if (entryCalls === 1) return new Promise<Response>((res) => { resolveReplay = res; });
       return Promise.resolve(makeResponse('<html>offline page</html>'));
     });
 
     const syncP = h.fire('sync', { tag: SYNC_TAG });
-    await vi.waitFor(() => expect(h.fetchMock).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(entryCalls).toBe(1));
     // logout wipe arrives while the replay fetch is still pending
     const clearP = h.fire('message', { origin: ORIGIN, data: { type: 'CLEAR_CACHES' } });
     // replay now answers 409 and would mark the entry failed (idbPut)...
@@ -550,22 +581,28 @@ describe('service worker offline outbox', () => {
     await expect(h.fireFetch(req(`${ORIGIN}/icon.svg`))).rejects.toThrow('offline');
   });
 
-  it('refreshes an expired access token on 401 and retries with the new token', async () => {
+  it('attaches a fresh token at replay (not persisted) and retries once on 401', async () => {
     await enqueueOne();
     const key = outboxRows()[0].headers['Idempotency-Key'];
+    expect(outboxRows()[0].headers['authorization']).toBeUndefined(); // never persisted
     h.fetchMock.mockClear();
 
-    h.fetchMock.mockResolvedValueOnce(makeResponse('{"success":false}', { status: 401 }));
-    h.fetchMock.mockImplementationOnce(async (input: any) => {
-      expect(typeof input === 'string' ? input : input.url).toBe('/api/auth/refresh-token');
-      return makeResponse(JSON.stringify({ success: true, data: { token: 'fresh-token' } }), { headers: { 'Content-Type': 'application/json' } });
+    let entryCalls = 0;
+    routeFetch(() => {
+      entryCalls++;
+      return entryCalls === 1
+        ? makeResponse('{"success":false}', { status: 401 })
+        : makeResponse('{"success":true}', { headers: { 'Content-Type': 'application/json' } });
     });
-    h.fetchMock.mockResolvedValueOnce(makeResponse('{"success":true}', { headers: { 'Content-Type': 'application/json' } }));
 
     await h.fire('sync', { tag: SYNC_TAG });
 
-    // calls after clear: [0] = original (401), [1] = refresh-token, [2] = retry
-    const retried = h.fetchMock.mock.calls[2][0] as Request;
+    // calls: [0] proactive refresh, [1] entry (401, already carries fresh token),
+    //        [2] per-entry refresh, [3] retry (200)
+    const calls = h.fetchMock.mock.calls.map((c) => c[0] as any);
+    expect(String(calls[0].url ?? calls[0])).toBe('/api/auth/refresh-token');
+    expect(calls[1].headers.get('authorization')).toBe('Bearer fresh-token');
+    const retried = calls[3] as Request;
     expect(retried.headers.get('Authorization')).toBe('Bearer fresh-token');
     expect(retried.headers.get('Idempotency-Key')).toBe(key);
     expect(outboxRows()).toHaveLength(0);
@@ -583,15 +620,21 @@ describe('service worker offline outbox', () => {
     await enqueueOne();
     h.fetchMock.mockClear();
     let resolveFetch: ((r: Response) => void) | undefined;
-    h.fetchMock.mockImplementation(
-      () => new Promise<Response>((res) => { resolveFetch = res; })
-    );
+    let entryCalls = 0;
+    h.fetchMock.mockImplementation((input: any) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url === '/api/auth/refresh-token') {
+        return Promise.resolve(makeResponse(JSON.stringify({ success: true, data: { token: 't' } })));
+      }
+      entryCalls++;
+      return new Promise<Response>((res) => { resolveFetch = res; });
+    });
     const p1 = h.fire('message', { origin: ORIGIN, data: { type: 'REPLAY_OUTBOX' } });
     const p2 = h.fire('message', { origin: ORIGIN, data: { type: 'REPLAY_OUTBOX' } });
-    await vi.waitFor(() => expect(h.fetchMock).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(entryCalls).toBe(1));
     resolveFetch!(makeResponse('{"success":true}', { headers: { 'Content-Type': 'application/json' } }));
     await Promise.all([p1, p2]);
-    expect(h.fetchMock).toHaveBeenCalledTimes(1);
+    expect(entryCalls).toBe(1); // one entry fetch despite two triggers
     expect(outboxRows()).toHaveLength(0);
   });
 
@@ -600,6 +643,7 @@ describe('service worker offline outbox', () => {
     h.fetchMock.mockResolvedValue(makeResponse('{"success":true}', { headers: { 'Content-Type': 'application/json' } }));
 
     h.fetchMock.mockClear();
+    routeFetch(() => makeResponse('{"success":true}', { headers: { 'Content-Type': 'application/json' } }));
     await h.fire('message', { origin: ORIGIN, data: { type: 'REPLAY_OUTBOX' } });
     expect(outboxRows()).toHaveLength(0);
 

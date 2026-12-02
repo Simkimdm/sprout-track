@@ -54,13 +54,22 @@ export async function getIdempotentResponse(
   }
 }
 
+// Per-caller cap on stored keys: the key is client-controlled, so without a
+// cap an authenticated caller could create unbounded rows (TTL bounds them
+// to 48h, but storage pressure is real). Over the cap, the caller's oldest
+// rows are dropped to make room.
+const MAX_KEYS_PER_CALLER = 500;
+
 export async function storeIdempotentResponse(
   key: string,
   context: IdempotencyContext,
   response: NextResponse
 ): Promise<void> {
   try {
-    const body = await response.clone().text();
+    // Only the status is meaningful for a replay (the service worker checks
+    // the status only), so do NOT persist the full response body — mutation
+    // responses can contain family/child data and would widen the
+    // sensitive-data-at-rest footprint of the log DB.
     await logPrisma.idempotencyKey.create({
       data: {
         key,
@@ -69,9 +78,24 @@ export async function storeIdempotentResponse(
         caretakerId: context.caretakerId,
         familyId: context.familyId,
         status: response.status,
-        body,
+        body: JSON.stringify({ success: true, idempotentReplay: true }),
       },
     });
+    // Per-caller cap: drop this caller's oldest rows when over the limit.
+    const count = await logPrisma.idempotencyKey.count({
+      where: { caretakerId: context.caretakerId },
+    });
+    if (count > MAX_KEYS_PER_CALLER) {
+      const oldest = await logPrisma.idempotencyKey.findMany({
+        where: { caretakerId: context.caretakerId },
+        orderBy: { createdAt: 'asc' },
+        take: Math.max(1, Math.floor(MAX_KEYS_PER_CALLER * 0.1)),
+        select: { key: true },
+      });
+      await logPrisma.idempotencyKey.deleteMany({
+        where: { key: { in: oldest.map((r) => r.key) } },
+      });
+    }
     // Opportunistic cleanup of expired keys.
     if (Math.random() < 0.01) {
       await logPrisma.idempotencyKey.deleteMany({

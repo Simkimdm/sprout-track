@@ -71,6 +71,9 @@ const OUTBOX_HEADER_DENYLIST = new Set([
   'connection',
   'keep-alive',
   'transfer-encoding',
+  // Never persist the bearer token in IndexedDB — a fresh token is attached
+  // at replay time (refresh via the httpOnly cookie).
+  'authorization',
 ]);
 
 function isOutboxExcluded(pathname) {
@@ -119,6 +122,13 @@ function idbAdd(entry) {
 
 function idbPut(entry) {
   return runOutboxTx('readwrite', (store) => store.put(entry));
+}
+
+// The bearer token is attached in-memory at replay time and must never be
+// persisted — strip it whenever an entry is written back.
+function idbPutSanitized(entry) {
+  if (entry.headers) delete entry.headers['authorization'];
+  return idbPut(entry);
 }
 
 function idbDelete(id) {
@@ -280,6 +290,20 @@ async function replayOutbox() {
 
 async function doReplayOutbox() {
   const entries = (await idbGetAll()).sort((a, b) => a.id - b.id);
+  // Stored entries carry no authorization header (not persisted) — attach a
+  // fresh token up front via the httpOnly refresh cookie, so replayed
+  // requests don't each burn a 401 round trip.
+  if (entries.some((e) => e.status !== 'failed' && !e.headers['authorization'])) {
+    const token = await refreshAccessToken();
+    if (token) {
+      // In-memory only — never persist the token back into the outbox.
+      for (const entry of entries) {
+        if (entry.status !== 'failed' && !entry.headers['authorization']) {
+          entry.headers['authorization'] = 'Bearer ' + token;
+        }
+      }
+    }
+  }
   let synced = 0;
   const failed = [];
   for (const entry of entries) {
@@ -290,10 +314,9 @@ async function doReplayOutbox() {
       if (response.status === 401) {
         const token = await refreshAccessToken();
         if (token) {
-          // Stored headers are lowercased (Headers.forEach) — keep it that way
-          // so the new token replaces the old one instead of appending to it.
+          // Stored headers are lowercased (Headers.forEach) — keep it that way.
+          // In-memory only: the token is never persisted back into the outbox.
           entry.headers['authorization'] = 'Bearer ' + token;
-          await idbPut(entry).catch(() => {});
           response = await fetch(rebuildOutboxRequest(entry));
         }
       }
@@ -320,7 +343,7 @@ async function doReplayOutbox() {
       // baby. Keep the entry as failed and surface it — never auto-retry.
       entry.status = 'failed';
       entry.error = response.status;
-      await idbPut(entry).catch(() => {});
+      await idbPutSanitized(entry).catch(() => {});
       failed.push({ url: entry.url, method: entry.method, status: response.status });
     } else {
       break; // 5xx — server-side problem, retry on the next sync
@@ -520,7 +543,7 @@ self.addEventListener('message', (event) => {
           if (entry.status === 'failed') {
             entry.status = 'pending';
             delete entry.error;
-            await idbPut(entry).catch(() => {});
+            await idbPutSanitized(entry).catch(() => {});
           }
         }
         await broadcastOutboxUpdate();
