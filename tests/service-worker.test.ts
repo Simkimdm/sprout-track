@@ -118,10 +118,11 @@ function createIndexedDBMock() {
       return request;
     },
     __rows: (name: string) => dbs.get(name)?.get('requests') ?? [],
+    __meta: (name: string) => dbs.get(name)?.get('meta') ?? [],
   };
 }
 
-function createHarness() {
+function createHarness(sharedIdb?: ReturnType<typeof createIndexedDBMock>) {
   const listeners: Record<string, Listener[]> = {};
   const store = new Map<string, Map<string, Response>>();
   const flags = { failPuts: false };
@@ -158,8 +159,10 @@ function createHarness() {
 
   const clientMocks = [{ postMessage: vi.fn() }, { postMessage: vi.fn() }];
   const syncRegister = vi.fn(() => Promise.resolve());
+  const subscribeMock = vi.fn();
   const selfMock: any = {
     location: { origin: ORIGIN },
+    navigator: { userAgent: 'SproutTrackTest/1.0' },
     addEventListener: (type: string, fn: Listener) => {
       (listeners[type] ||= []).push(fn);
     },
@@ -171,11 +174,12 @@ function createHarness() {
     registration: {
       showNotification: vi.fn(async () => {}),
       sync: { register: syncRegister },
+      pushManager: { subscribe: subscribeMock },
     },
   };
   const clientsMock = selfMock.clients;
   const fetchMock = vi.fn();
-  const idbMock = createIndexedDBMock();
+  const idbMock = sharedIdb ?? createIndexedDBMock();
 
   const run = new Function('self', 'caches', 'fetch', 'clients', 'indexedDB', 'console', swSource);
   run(selfMock, cachesMock, fetchMock, clientsMock, idbMock, console);
@@ -199,7 +203,7 @@ function createHarness() {
     return responded ? await responded : undefined;
   };
 
-  return { listeners, store, selfMock, fetchMock, fire, fireFetch, clientMocks, syncRegister, idbMock, flags };
+  return { listeners, store, selfMock, fetchMock, fire, fireFetch, clientMocks, syncRegister, subscribeMock, idbMock, flags };
 }
 
 describe('service worker (public/sw.js)', () => {
@@ -210,7 +214,7 @@ describe('service worker (public/sw.js)', () => {
   });
 
   it('registers install, activate, fetch, message, sync and push handlers', () => {
-    for (const type of ['install', 'activate', 'fetch', 'message', 'sync', 'push', 'notificationclick']) {
+    for (const type of ['install', 'activate', 'fetch', 'message', 'sync', 'push', 'pushsubscriptionchange', 'notificationclick']) {
       expect(h.listeners[type]?.length, type).toBeGreaterThan(0);
     }
   });
@@ -347,6 +351,35 @@ describe('service worker (public/sw.js)', () => {
     expect(h.store.get('st-build123-pages')!.has(url)).toBe(true);
   });
 
+  it('persists the cache version in IDB and restores it after a worker restart', async () => {
+    h.fetchMock.mockResolvedValue(makeResponse('<html>home</html>'));
+    await h.fire('message', { origin: ORIGIN, data: { type: 'SET_CACHE_VERSION', version: 'build123' } });
+    expect(h.store.has('st-v1-pages')).toBe(false);
+
+    // Simulate a browser/worker restart: new worker instance, same IndexedDB.
+    const h2 = createHarness(h.idbMock);
+    h2.fetchMock.mockResolvedValue(makeResponse('<html>home2</html>'));
+    await h2.fireFetch(req(`${ORIGIN}/my-family/home`, { mode: 'navigate' }));
+    // the restored build id is used, not the 'v1' fallback
+    expect(h2.store.has('st-build123-pages')).toBe(true);
+    expect(h2.store.has('st-v1-pages')).toBe(false);
+
+    // offline navigation now hits the restored build's page cache
+    h2.fetchMock.mockRejectedValue(new Error('offline'));
+    const offline = await h2.fireFetch(req(`${ORIGIN}/my-family/home`, { mode: 'navigate' }));
+    expect(await offline!.text()).toBe('<html>home2</html>');
+  });
+
+  it('ignores a corrupted persisted cache version and keeps the fallback', async () => {
+    // poison the meta store directly (as a tampered/legacy entry would be)
+    h.idbMock.__meta('sprout-track-outbox').push({ k: 'cacheVersion', value: 'bad version!' });
+    const h2 = createHarness(h.idbMock);
+    h2.fetchMock.mockResolvedValue(makeResponse('<html>x</html>'));
+    await h2.fireFetch(req(`${ORIGIN}/a`, { mode: 'navigate' }));
+    expect(h2.store.has('st-v1-pages')).toBe(true);
+    expect(h2.store.has('st-bad version!-pages')).toBe(false);
+  });
+
   it('ignores version messages from other origins and keeps SKIP_WAITING working', async () => {
     await h.fire('message', { origin: 'https://evil.example', data: { type: 'SET_CACHE_VERSION', version: 'x' } });
     h.fetchMock.mockResolvedValue(makeResponse('<html>home</html>'));
@@ -366,6 +399,61 @@ describe('service worker (public/sw.js)', () => {
       'Feeding reminder',
       expect.objectContaining({ body: 'Due now' })
     );
+  });
+
+  it('resubscribes and re-registers the subscription on pushsubscriptionchange (token rotation)', async () => {
+    const keyBytes = new Uint8Array(65);
+    keyBytes[0] = 4; // uncompressed EC point marker
+    const publicKey = btoa(String.fromCharCode(...keyBytes))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '');
+    const subscription = {
+      endpoint: 'https://push.example.com/sub/123',
+      getKey: (name: string) => (name === 'p256dh' ? new Uint8Array(65).fill(7) : new Uint8Array(16).fill(9)),
+    };
+    h.subscribeMock.mockResolvedValue(subscription);
+    h.fetchMock.mockImplementation((input: any) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url === '/api/notifications/vapid-key') {
+        return Promise.resolve(
+          makeResponse(JSON.stringify({ success: true, data: { publicKey } }), {
+            headers: { 'Content-Type': 'application/json' },
+          })
+        );
+      }
+      if (url === '/api/notifications/subscribe') {
+        return Promise.resolve(
+          makeResponse('{"success":true,"data":{"id":"s1"}}', { headers: { 'Content-Type': 'application/json' } })
+        );
+      }
+      return Promise.reject(new Error('unexpected fetch ' + url));
+    });
+
+    await h.fire('pushsubscriptionchange', {});
+
+    expect(h.subscribeMock).toHaveBeenCalledTimes(1);
+    const subArgs = h.subscribeMock.mock.calls[0][0];
+    expect(subArgs.userVisibleOnly).toBe(true);
+    expect(subArgs.applicationServerKey).toBeInstanceOf(Uint8Array);
+    expect(subArgs.applicationServerKey.byteLength).toBe(65);
+
+    const postCall = h.fetchMock.mock.calls.find(
+      (c) => (typeof c[0] === 'string' ? c[0] : c[0].url) === '/api/notifications/subscribe'
+    );
+    expect(postCall).toBeDefined();
+    expect(postCall![1].method).toBe('POST');
+    const body = JSON.parse(postCall![1].body as string);
+    expect(body.endpoint).toBe('https://push.example.com/sub/123');
+    expect(body.keys.p256dh).toBe(btoa(String.fromCharCode(...new Uint8Array(65).fill(7))));
+    expect(body.keys.auth).toBe(btoa(String.fromCharCode(...new Uint8Array(16).fill(9))));
+    expect(body.userAgent).toBe('SproutTrackTest/1.0');
+  });
+
+  it('does not resubscribe on pushsubscriptionchange when the VAPID key cannot be fetched', async () => {
+    h.fetchMock.mockRejectedValue(new Error('offline'));
+    await h.fire('pushsubscriptionchange', {});
+    expect(h.subscribeMock).not.toHaveBeenCalled();
   });
 });
 
@@ -443,6 +531,38 @@ describe('service worker offline outbox', () => {
     expect(await h.fireFetch(req(`${ORIGIN}/api/hooks/v1/babies/x/activities`, { method: 'POST' }))).toBeUndefined();
     expect(await h.fireFetch(req(`${ORIGIN}/not-api`, { method: 'POST' }))).toBeUndefined();
     expect(outboxRows()).toHaveLength(0);
+  });
+
+  it('rejects oversized outbox bodies with a distinct 413 instead of silently losing the upload', async () => {
+    const bigBody = 'x'.repeat(8 * 1024 * 1024 + 1);
+    h.fetchMock.mockRejectedValueOnce(new Error('offline'));
+    const res = await h.fireFetch(
+      req(`${ORIGIN}/api/photos/upload`, {
+        method: 'POST',
+        body: bigBody,
+        headers: { 'Content-Type': 'multipart/form-data; boundary=x' },
+      })
+    );
+    expect(res!.status).toBe(413);
+    expect(res!.headers.get('X-Offline-Queue-Rejected')).toBe('body-too-large');
+    expect(await res!.json()).toMatchObject({ success: false, offline: true, queued: false });
+    expect(outboxRows()).toHaveLength(0);
+    expect(h.syncRegister).not.toHaveBeenCalled();
+  });
+
+  it('still queues a body at exactly the size limit', async () => {
+    const body = 'x'.repeat(8 * 1024 * 1024);
+    h.fetchMock.mockRejectedValueOnce(new Error('offline'));
+    const res = await h.fireFetch(
+      req(`${ORIGIN}/api/photos/upload`, {
+        method: 'POST',
+        body,
+        headers: { 'Content-Type': 'multipart/form-data; boundary=x' },
+      })
+    );
+    expect(res!.status).toBe(202);
+    expect(outboxRows()).toHaveLength(1);
+    expect(outboxRows()[0].status).toBe('pending');
   });
 
   it('replays queued mutations in FIFO order on the sync event and notifies clients', async () => {

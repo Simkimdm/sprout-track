@@ -5,7 +5,11 @@
 //
 // Cache versioning: the app posts its Next.js build id (SET_CACHE_VERSION)
 // after registration, so every deployment starts with fresh runtime caches
-// and outdated ones are purged. Until then (and in dev) the fallback is 'v1'.
+// and outdated ones are purged. The id is also persisted in IndexedDB and
+// restored when the worker starts, because module state is lost whenever the
+// browser terminates the worker — an offline PWA launch would otherwise look
+// in 'st-v1-*' caches while the data lives in 'st-<buildId>-*'. Until a real
+// id is known (and in dev) the fallback is 'v1'.
 
 const SHELL_CACHE = 'st-shell'; // precached offline fallback page, never purged
 const CACHE_PREFIX = 'st-';
@@ -32,6 +36,7 @@ function currentRuntimeCaches() {
 }
 
 async function purgeOutdatedCaches() {
+  await cacheVersionReady; // never purge under the fallback name before the restore ran
   const keep = new Set([SHELL_CACHE, ...currentRuntimeCaches()]);
   const keys = await caches.keys();
   await Promise.all(
@@ -64,6 +69,11 @@ const OUTBOX_STORE = 'requests';
 const OUTBOX_META_STORE = 'meta'; // key/value, e.g. the outbox owner (session identity)
 const OUTBOX_OWNER_KEY = 'owner';
 const OUTBOX_SYNC_TAG = 'sprout-track-outbox-sync';
+// Bodies larger than this are never queued: they would risk the IndexedDB
+// quota (photo uploads are multipart with several MB per file) and the write
+// would be lost silently when the quota rejects it. The caller gets a
+// distinct 413 instead of the generic network error.
+const OUTBOX_MAX_BODY_BYTES = 8 * 1024 * 1024; // 8 MiB
 // Auth and external webhook endpoints are never queued.
 const OUTBOX_EXCLUDED_PREFIXES = ['/api/auth/', '/api/hooks/'];
 const OUTBOX_EXCLUDED_PATHS = ['/api/app-config/verify-admin-password'];
@@ -165,6 +175,35 @@ async function setOutboxOwner(owner) {
   await idbMetaPut(OUTBOX_OWNER_KEY, owner).catch(() => {});
 }
 
+// ---------------------------------------------------------------------------
+// Cache version persistence (see the header comment): the last build id
+// reported via SET_CACHE_VERSION is stored in the outbox DB's meta store and
+// restored when this worker starts. The restore is guarded so a
+// SET_CACHE_VERSION that already ran in this worker instance always wins.
+// ---------------------------------------------------------------------------
+
+const CACHE_VERSION_META_KEY = 'cacheVersion';
+const CACHE_VERSION_RE = /^[A-Za-z0-9_-]+$/;
+
+async function getPersistedCacheVersion() {
+  const row = await idbMetaGet(CACHE_VERSION_META_KEY).catch(() => null);
+  const value = row && typeof row.value === 'string' ? row.value : null;
+  return value && CACHE_VERSION_RE.test(value) ? value : null;
+}
+
+async function setPersistedCacheVersion(version) {
+  await idbMetaPut(CACHE_VERSION_META_KEY, { value: version }).catch(() => {});
+}
+
+const cacheVersionReady = (async () => {
+  try {
+    const stored = await getPersistedCacheVersion();
+    if (stored && cacheVersion === FALLBACK_CACHE_VERSION) cacheVersion = stored;
+  } catch (error) {
+    // IndexedDB unavailable (private mode, ...) — keep the fallback version.
+  }
+})();
+
 async function getOutboxCounts() {
   const entries = await idbGetAll();
   return {
@@ -209,6 +248,8 @@ async function enqueueMutation(request, idempotencyKey) {
     contentType.includes('urlencoded')
   );
   const body = isBinary ? await request.arrayBuffer() : await request.text();
+  const bodySize = isBinary ? body.byteLength : new TextEncoder().encode(body).byteLength;
+  if (bodySize > OUTBOX_MAX_BODY_BYTES) return false; // too large to queue safely
   const entry = {
     url: request.url,
     method: request.method,
@@ -222,6 +263,7 @@ async function enqueueMutation(request, idempotencyKey) {
   await idbAdd(entry);
   registerOutboxSync();
   await broadcastOutboxUpdate();
+  return true;
 }
 
 async function handleMutation(request) {
@@ -241,11 +283,24 @@ async function handleMutation(request) {
   try {
     return await fetch(outgoing);
   } catch (networkError) {
+    let queued = false;
     try {
-      await enqueueMutation(backup, idempotencyKey);
+      queued = await enqueueMutation(backup, idempotencyKey);
     } catch (queueError) {
       console.warn('Failed to queue mutation for offline sync:', queueError);
       throw networkError;
+    }
+    if (!queued) {
+      // Body too large for the outbox (e.g. a multi-MB photo upload): answer
+      // with a distinct 413 so the UI can tell the user the entry was NOT
+      // saved, instead of showing the generic network error.
+      return new Response(
+        JSON.stringify({ success: false, error: 'offline-queue-limit', offline: true, queued: false, data: null }),
+        {
+          status: 413,
+          headers: { 'Content-Type': 'application/json', 'X-Offline-Queue-Rejected': 'body-too-large' },
+        }
+      );
     }
     // Optimistic acknowledgement so the UI can show the entry as saved-pending.
     // data is explicitly null: callers must check `queued` before using data.
@@ -401,6 +456,7 @@ async function putInCache(cacheName, request, response) {
 
 // Immutable, content-hashed build assets: cache first, network as fallback.
 async function cacheFirst(request, cacheName) {
+  await cacheVersionReady;
   const cache = await caches.open(cacheName);
   const cached = await cache.match(request);
   if (cached) return cached;
@@ -418,6 +474,7 @@ async function cacheFirst(request, cacheName) {
 // Pages: network first so online users always get fresh HTML; fall back to the
 // cached page, then to the precached offline page.
 async function networkFirstNavigation(request) {
+  await cacheVersionReady;
   const cache = await caches.open(pagesCacheName());
   try {
     const response = await fetch(request);
@@ -447,6 +504,7 @@ function apiCacheKey(request) {
 }
 
 async function networkFirstApi(request) {
+  await cacheVersionReady;
   const cache = await caches.open(apiCacheName());
   const key = apiCacheKey(request);
   try {
@@ -489,6 +547,7 @@ function isMediaRequest(request) {
 // Everything else same-origin (icons, videos, manifest, ...): serve the cached
 // copy immediately and refresh it in the background.
 async function staleWhileRevalidate(request, cacheName) {
+  await cacheVersionReady;
   const cache = await caches.open(cacheName);
   const cached = await cache.match(request);
   if (cached) {
@@ -564,7 +623,12 @@ self.addEventListener('message', (event) => {
     data.version !== cacheVersion
   ) {
     cacheVersion = data.version;
-    event.waitUntil(purgeOutdatedCaches());
+    event.waitUntil(
+      (async () => {
+        await setPersistedCacheVersion(data.version); // survives worker restarts
+        await purgeOutdatedCaches();
+      })()
+    );
     return;
   }
   if (data.type === 'REPLAY_OUTBOX') {
@@ -739,6 +803,63 @@ self.addEventListener('push', (event) => {
 
   event.waitUntil(
     self.registration.showNotification(options.title, options)
+  );
+});
+
+// Base64 helpers for the resubscribe flow (same encoding as the page client).
+function base64Encode(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary);
+}
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) outputArray[i] = rawData.charCodeAt(i);
+  return outputArray;
+}
+
+// A push subscription can be revoked or replaced by the push service
+// (APNs/FCM token rotation, permission revoked in browser settings). Create a
+// fresh subscription and register it with the server so notifications keep
+// arriving. The subscribe POST itself goes through the outbox when offline.
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        const pushManager = self.registration.pushManager;
+        if (!pushManager) return;
+        const keyResponse = await fetch('/api/notifications/vapid-key', { credentials: 'same-origin' });
+        if (!keyResponse.ok) return;
+        const keyData = await keyResponse.json();
+        const publicKey = keyData && keyData.data && keyData.data.publicKey;
+        if (!publicKey) return;
+        const subscription = await pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(publicKey),
+        });
+        const p256dh = subscription.getKey('p256dh');
+        const auth = subscription.getKey('auth');
+        if (!p256dh || !auth) return;
+        await fetch('/api/notifications/subscribe', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            endpoint: subscription.endpoint,
+            keys: { p256dh: base64Encode(p256dh), auth: base64Encode(auth) },
+            deviceLabel: 'PWA (resubscribe)',
+            userAgent: self.navigator.userAgent,
+          }),
+        });
+      } catch (error) {
+        console.warn('pushsubscriptionchange resubscribe failed:', error);
+      }
+    })()
   );
 });
 
