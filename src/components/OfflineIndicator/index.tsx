@@ -5,6 +5,7 @@ import { WifiOff, CloudUpload, AlertTriangle } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
 import { useTheme } from '@/src/context/theme';
 import { useLocalization } from '@/src/context/localization';
+import { postToServiceWorker } from '@/src/lib/notifications/client';
 import './offline-indicator.css';
 
 export function OfflineIndicator() {
@@ -16,8 +17,14 @@ export function OfflineIndicator() {
 
   useEffect(() => {
     const updateOnline = () => setIsOffline(!navigator.onLine);
-    updateOnline();
-    window.addEventListener('online', updateOnline);
+    // On reconnect also re-ask the worker for the outbox status, so the pill
+    // never keeps showing a stale pending/failed count while already online.
+    const handleOnline = () => {
+      updateOnline();
+      postToServiceWorker({ type: 'GET_OUTBOX_STATUS' });
+    };
+    handleOnline();
+    window.addEventListener('online', handleOnline);
     window.addEventListener('offline', updateOnline);
 
     const hasSW = 'serviceWorker' in navigator;
@@ -29,15 +36,10 @@ export function OfflineIndicator() {
     };
     if (hasSW) {
       navigator.serviceWorker.addEventListener('message', onSwMessage);
-      const askStatus = { type: 'GET_OUTBOX_STATUS' };
-      navigator.serviceWorker.controller?.postMessage(askStatus);
-      navigator.serviceWorker.ready
-        .then((reg) => reg.active?.postMessage(askStatus))
-        .catch(() => {});
     }
 
     return () => {
-      window.removeEventListener('online', updateOnline);
+      window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', updateOnline);
       if (hasSW) {
         navigator.serviceWorker.removeEventListener('message', onSwMessage);
@@ -46,9 +48,7 @@ export function OfflineIndicator() {
   }, []);
 
   const retryFailed = () => {
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.controller?.postMessage({ type: 'RETRY_FAILED_OUTBOX' });
-    }
+    postToServiceWorker({ type: 'RETRY_FAILED_OUTBOX' });
   };
 
   if (!isOffline && pending === 0 && failed === 0) return null;

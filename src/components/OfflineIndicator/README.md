@@ -8,7 +8,11 @@ Fixed bottom pill that reflects connectivity and the offline write outbox:
 
 Mounted next to `PwaServiceWorker` in the app and nursery layouts. Listens to
 `OUTBOX_UPDATE` messages from `public/sw.js` and asks the worker for the
-current outbox status (`GET_OUTBOX_STATUS`) on mount.
+current outbox status (`GET_OUTBOX_STATUS`) on mount **and on every window
+`online` event**, so a stale pending/failed count can never keep the pill
+visible after connectivity returns. All worker messages go through
+`postToServiceWorker()` (`src/lib/notifications/client.ts`), which falls back
+to the registration's active worker when the page has no controller.
 
 ## Usage
 
