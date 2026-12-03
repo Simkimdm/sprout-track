@@ -122,6 +122,8 @@ export interface TimelineActivityListProps {
   gapById?: Map<string, import('@/src/utils/feedSessionUtils').FeedGapInfo>;
   /** End-anchored variant (pause since previous entry ENDED, durations included) for the between-entry dividers */
   dividerGapById?: Map<string, import('@/src/utils/feedSessionUtils').FeedGapInfo>;
+  /** Pull-to-refresh handler: called when the user pulls the list down past the threshold at scroll top */
+  onRefresh?: () => void | Promise<void>;
 }
 
 export interface TimelineActivityDetailsProps {

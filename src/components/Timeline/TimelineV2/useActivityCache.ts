@@ -88,30 +88,29 @@ export function useActivityCache() {
     signal?: AbortSignal,
     types?: string
   ): Promise<ActivityType[]> => {
-    const timestamp = Date.now();
     const startDateISO = startDate.toISOString();
     const endDateISO = endDate.toISOString();
 
-    let url = `/api/timeline?babyId=${babyId}&startDate=${encodeURIComponent(startDateISO)}&endDate=${encodeURIComponent(endDateISO)}&_t=${timestamp}`;
+    // No cache-buster (_t) and no no-store headers: the service worker caches
+    // this GET (network-first) so the currently viewed day stays available
+    // offline. Online freshness is guaranteed by the SW's network-first strategy.
+    let url = `/api/timeline?babyId=${babyId}&startDate=${encodeURIComponent(startDateISO)}&endDate=${encodeURIComponent(endDateISO)}`;
     if (types) {
       url += `&types=${encodeURIComponent(types)}`;
     }
 
     const authToken = localStorage.getItem('authToken');
     const response = await fetch(url, {
-      cache: 'no-store',
       signal,
       headers: {
-        'Pragma': 'no-cache',
-        'Cache-Control': 'no-cache, no-store, must-revalidate',
-        'Expires': '0',
         ...(authToken ? { 'Authorization': `Bearer ${authToken}` } : {})
       }
     });
 
     if (!response.ok) {
-      console.error('Failed to fetch activities:', response.statusText);
-      return [];
+      // Throw so callers fall back to their cached data instead of treating
+      // an offline 503 / server error as "no entries for this day".
+      throw new Error(`Failed to fetch activities: ${response.status} ${response.statusText}`);
     }
 
     const data = await response.json();
@@ -175,7 +174,15 @@ export function useActivityCache() {
         return { activities: [], allActivities: [] };
       }
       console.error('Error fetching activities:', error);
-      return { activities: [], allActivities: [] };
+      // Offline / server error: fall back to whatever is cached for the
+      // requested days instead of wiping the view to an empty list.
+      const centerKey = toDateKey(centerDate);
+      const allCached: ActivityType[] = [];
+      for (const key of dateKeys) {
+        const cached = getActivitiesForDate(key);
+        if (cached) allCached.push(...cached);
+      }
+      return { activities: getActivitiesForDate(centerKey) || [], allActivities: allCached };
     }
   }, [isCached, getActivitiesForDate, fetchFromApi]);
 

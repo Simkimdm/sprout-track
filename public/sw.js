@@ -438,14 +438,31 @@ async function networkFirstNavigation(request) {
 // API reads: network first, cached response as offline fallback. A structured
 // 503 lets client code detect "offline, nothing cached" distinctly from a
 // server error.
+// The cache key strips volatile cache-buster params (_t) so that a repeated
+// load (which re-appends _t) still hits the same cache entry offline.
+function apiCacheKey(request) {
+  const url = new URL(request.url);
+  url.searchParams.delete('_t');
+  return url.toString();
+}
+
 async function networkFirstApi(request) {
   const cache = await caches.open(apiCacheName());
+  const key = apiCacheKey(request);
   try {
     const response = await fetch(request);
-    await putInCache(apiCacheName(), request, response);
+    if (isCacheable(response)) {
+      try {
+        await cache.put(key, response.clone());
+      } catch (error) {
+        // A failed cache write must never turn a successful network
+        // response into an error for the page.
+        console.warn('SW cache put failed:', error);
+      }
+    }
     return response;
   } catch (error) {
-    const cached = await cache.match(request);
+    const cached = await cache.match(key);
     if (cached) return cached;
     return Response.json(
       { success: false, error: 'offline', offline: true },
