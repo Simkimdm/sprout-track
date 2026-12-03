@@ -143,7 +143,7 @@ This is the *only* hard conflict: the server enforces one active session per bab
 | Replay while still offline | Stops at first network error, everything stays pending |
 | Bearer token at rest | The outbox never stores the `authorization` header (denylist at enqueue, stripped again on every write-back); at replay a fresh token is attached **in-memory only** via the refresh cookie |
 | Same event logged on two devices by accident | Two entries (same as online today; keys are per request, not per event) |
-| Safari/Firefox (no Background Sync) | Replay via `REPLAY_OUTBOX` on window `online` and on app load |
+| Safari/Firefox (no Background Sync) | Replay via `REPLAY_OUTBOX` on window `online` and on app load — posted through `postToServiceWorker()`, which falls back to the active worker when the page has no controller; the indicator also re-asks `GET_OUTBOX_STATUS` on `online`, so the pill never keeps a stale count after reconnect |
 
 ## Tests
 

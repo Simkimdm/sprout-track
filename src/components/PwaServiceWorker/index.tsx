@@ -1,12 +1,10 @@
 'use client';
 
 import { useEffect } from 'react';
-import { registerPwaServiceWorker } from '@/src/lib/notifications/client';
+import { registerPwaServiceWorker, postToServiceWorker } from '@/src/lib/notifications/client';
 
 function requestOutboxReplay() {
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.controller?.postMessage({ type: 'REPLAY_OUTBOX' });
-  }
+  postToServiceWorker({ type: 'REPLAY_OUTBOX' });
 }
 
 export function PwaServiceWorker() {
