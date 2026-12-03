@@ -1,5 +1,5 @@
 import { Baby as BabyIcon, Clock, History, RefreshCw, Timer } from 'lucide-react';
-import { Fragment, useRef, useMemo, useState, useEffect, TouchEvent } from 'react';
+import { Fragment, useRef, useMemo, useState, useEffect } from 'react';
 import { ActivityType, TimelineActivityListProps } from '../types';
 import { getActivityIcon, getActivityStyle, getActivityDescription, getActivityTime, formatWeightDisplay, feedQualityLabel, matchesFilterType } from '../utils';
 import { groupBreastFeedSessions, buildGapMap, buildGapDividerMap, feedSessionGroupingToleranceMs, formatDurationWords, gapToNowSeconds, BreastFeedSession, FeedGapRow, FeedGapInfo } from '@/src/utils/feedSessionUtils';
@@ -15,6 +15,8 @@ import { getVisibleThumbnails } from '@/src/utils/photoUtils';
 import { TimelinePhotoInfo } from '@/app/api/types';
 import { getBadgeColorOption, getBadgeTextColor } from '@/src/constants/caretakerBadge';
 import { localizeSleepLocation } from '@/src/utils/sleepLocationUtils';
+import { usePullToRefresh } from '@/src/hooks/usePullToRefresh';
+import { PULL_THRESHOLD } from '@/src/utils/pullToRefresh';
 
 import '../timeline-activity-list.css';
 
@@ -95,50 +97,10 @@ const TimelineV2ActivityList = ({
   
   const contentRef = useRef<HTMLDivElement>(null);
 
-  // Pull-to-refresh: track a downward touch drag while the list is scrolled
-  // to the top; releasing past the threshold triggers onRefresh.
-  const PULL_THRESHOLD = 70;
-  const [pullDistance, setPullDistance] = useState(0);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const touchStartY = useRef<number | null>(null);
-
-  const handleTouchStart = (e: TouchEvent) => {
-    if (!onRefresh || isRefreshing) return;
-    if ((contentRef.current?.scrollTop ?? 0) <= 0) {
-      touchStartY.current = e.touches[0].clientY;
-    }
-  };
-
-  const handleTouchMove = (e: TouchEvent) => {
-    if (touchStartY.current === null || !onRefresh || isRefreshing) return;
-    if ((contentRef.current?.scrollTop ?? 0) > 0) {
-      touchStartY.current = null;
-      setPullDistance(0);
-      return;
-    }
-    const delta = e.touches[0].clientY - touchStartY.current;
-    if (delta > 0) {
-      setPullDistance(Math.min(delta * 0.5, 100));
-    } else {
-      setPullDistance(0);
-    }
-  };
-
-  const handleTouchEnd = async () => {
-    if (touchStartY.current === null) return;
-    touchStartY.current = null;
-    if (pullDistance >= PULL_THRESHOLD && onRefresh && !isRefreshing) {
-      setIsRefreshing(true);
-      setPullDistance(0);
-      try {
-        await onRefresh();
-      } finally {
-        setIsRefreshing(false);
-      }
-    } else {
-      setPullDistance(0);
-    }
-  };
+  // Pull-to-refresh: a downward drag anywhere on the page (log list,
+  // header/navbar, filter bar) while the list is scrolled to the top;
+  // releasing past the threshold triggers onRefresh.
+  const { pullDistance, isRefreshing } = usePullToRefresh({ onRefresh, scrollContainerRef: contentRef });
 
   // Ticking clock so ongoing activities (e.g. sleep without endTime) show a live end time
   const [now, setNow] = useState(() => new Date());
@@ -832,9 +794,6 @@ const TimelineV2ActivityList = ({
       <div
         className="h-full overflow-y-auto relative bg-white timeline-activity-scroll-container"
         ref={contentRef}
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
       >
         {/* Pull-to-refresh indicator */}
         {onRefresh && (pullDistance > 0 || isRefreshing) && (
