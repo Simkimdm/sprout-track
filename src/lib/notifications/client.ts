@@ -174,6 +174,24 @@ export async function clearServiceWorkerCaches(keepOutbox = false): Promise<void
 }
 
 /**
+ * Post a message to the service worker. Prefers the controlling worker and
+ * falls back to the registration's active worker, so the message is not
+ * silently dropped when the page is not (yet) controlled (e.g. a worker that
+ * activated after the page loaded, browsers without Background Sync on the
+ * window 'online' replay trigger).
+ */
+export function postToServiceWorker(message: unknown): void {
+  if (!('serviceWorker' in navigator)) return;
+  if (navigator.serviceWorker.controller) {
+    navigator.serviceWorker.controller.postMessage(message);
+    return;
+  }
+  navigator.serviceWorker.ready
+    .then((registration) => registration.active?.postMessage(message))
+    .catch(() => {});
+}
+
+/**
  * Register service worker for PWA installability (lightweight, no activation wait)
  */
 export async function registerPwaServiceWorker(): Promise<void> {
