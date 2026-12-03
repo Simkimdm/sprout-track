@@ -289,6 +289,22 @@ describe('service worker (public/sw.js)', () => {
     expect(await uncached!.json()).toMatchObject({ offline: true });
   });
 
+  it('caches API GETs under a key without the _t cache-buster so offline reloads still hit', async () => {
+    const url = `${ORIGIN}/api/timeline?babyId=1&startDate=2026-12-03T00%3A00%3A00.000Z&endDate=2026-12-03T23%3A59%3A59.999Z`;
+    h.fetchMock.mockResolvedValueOnce(makeResponse(JSON.stringify({ success: true, data: ['entry-1'] }), { headers: { 'Content-Type': 'application/json' } }));
+    const online = await h.fireFetch(req(`${url}&_t=111`));
+    expect(online!.status).toBe(200);
+    // stored under the canonical key (no _t), not the busted URL
+    expect(h.store.get('st-v1-api')!.has(url)).toBe(true);
+    expect(h.store.get('st-v1-api')!.has(`${url}&_t=111`)).toBe(false);
+
+    // offline with a fresh _t still matches the cached entry
+    h.fetchMock.mockRejectedValueOnce(new Error('offline'));
+    const offline = await h.fireFetch(req(`${url}&_t=222`));
+    expect(offline!.status).toBe(200);
+    expect(await offline!.json()).toEqual({ success: true, data: ['entry-1'] });
+  });
+
   it('does not cache API responses marked no-store', async () => {
     const url = `${ORIGIN}/api/auth/session`;
     h.fetchMock.mockResolvedValueOnce(
