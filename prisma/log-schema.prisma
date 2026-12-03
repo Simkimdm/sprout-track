@@ -31,3 +31,32 @@ model ApiLog {
   @@index([path])
   @@map("api_logs")
 }
+
+// Processed mutation idempotency keys (offline outbox replays).
+// The service worker tags every queued request with an Idempotency-Key header;
+// the first processing stores the response here so a replay (e.g. after a
+// crash between server processing and outbox deletion) returns the original
+// response instead of creating a duplicate entry.
+//
+// Security: a stored response may contain family data, so it is only ever
+// returned to the SAME authenticated caller on the SAME method + path, and
+// only while the row is younger than the TTL (checked at lookup time, not
+// only by the opportunistic cleanup). The key itself stays globally unique
+// (it is a per-request UUID); the contextual match is enforced in code.
+model IdempotencyKey {
+  key         String    @id
+  // Defaults let `db push` add these columns to an existing table in place
+  // (no table recreation / data loss of the dedupe history).
+  method      String    @default("")
+  path        String    @default("")
+  caretakerId String?
+  familyId    String?
+  status      Int
+  body        String
+  createdAt   DateTime  @default(now())
+
+  @@index([createdAt])
+  @@index([familyId])
+  @@index([caretakerId])
+  @@map("idempotency_keys")
+}

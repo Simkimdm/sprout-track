@@ -2801,5 +2801,10 @@
   "Your payment was processed, but we encountered an issue activating your account. Please contact support or try logging out and back in.": "Your payment was processed, but we encountered an issue activating your account. Please contact support or try logging out and back in.",
   "Your Personal PIN (6-10 digits)": "Your Personal PIN (6-10 digits)",
   "Your Personal Profile": "Your Personal Profile",
-  "Zero “did anyone change him?” texts sent today.": "Zero “did anyone change him?” texts sent today."
+  "Zero “did anyone change him?” texts sent today.": "Zero “did anyone change him?” texts sent today.",
+  "You're offline": "You're offline",
+  "This page could not be loaded. Previously visited pages and data are still available, but new entries need an internet connection.": "This page could not be loaded. Previously visited pages and data are still available, but new entries need an internet connection.",
+  "Offline — new entries are queued and sync automatically when you're back online.": "Offline — new entries are queued and sync automatically when you're back online.",
+  "Changes pending — they sync automatically when you're back online.": "Changes pending — they sync automatically when you're back online.",
+  "Some changes could not be synced (e.g. another user started an activity for this baby). Please review them.": "Some changes could not be synced (e.g. another user started an activity for this baby). Please review them."
 }

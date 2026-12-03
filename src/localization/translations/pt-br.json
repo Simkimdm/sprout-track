@@ -2801,5 +2801,10 @@
   "Your payment was processed, but we encountered an issue activating your account. Please contact support or try logging out and back in.": "Seu pago foi processado, mas encontramos um problema ao ativar sua conta. Por favor entre em contato com nossa equipe de apoio ou tente sair e fazer login novamente.",
   "Your Personal PIN (6-10 digits)": "Seu PIN pessoal (6-10 dígitos)",
   "Your Personal Profile": "Seu perfil pessoal",
-  "Zero “did anyone change him?” texts sent today.": "Zero mensagens de “alguém trocou ele?” enviadas hoje."
+  "Zero “did anyone change him?” texts sent today.": "Zero mensagens de “alguém trocou ele?” enviadas hoje.",
+  "You're offline": "Offline",
+  "This page could not be loaded. Previously visited pages and data are still available, but new entries need an internet connection.": "Esta página não pôde ser carregada. Páginas e dados visitados anteriormente ainda estão disponíveis, mas novos registros exigem uma conexão com a internet.",
+  "Offline — new entries are queued and sync automatically when you're back online.": "Offline — novos registros são enfileirados e sincronizados automaticamente quando você voltar a ficar online.",
+  "Changes pending — they sync automatically when you're back online.": "Alterações pendentes — serão sincronizadas automaticamente quando você voltar a ficar online.",
+  "Some changes could not be synced (e.g. another user started an activity for this baby). Please review them.": "Algumas alterações não puderam ser sincronizadas (por exemplo, outro usuário iniciou uma atividade para este bebê). Revise-as."
 }

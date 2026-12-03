@@ -32,9 +32,36 @@ The PWA manifest is generated dynamically per family so that "Add to Home Screen
 
 **File:** `public/sw.js`
 
-The service worker handles push notification display and click behavior. It is minimal — focused on notifications rather than offline caching.
+The service worker provides offline support (app shell, pages, API reads, media) and handles push notification display and click behavior.
 
 Registration is gated by `shouldRegisterServiceWorker()` (`src/utils/native-app.ts`): it requires service worker support, a secure context, **and** that the app is not running inside the native shell. Inside the shell there is nothing to install and native push does not route through the service worker.
+
+### Offline Caching
+
+> The full write-up of the offline read/write path and multi-device sync lives in [Offline Caching and Sync](./OfflineCachingAndSync.md).
+
+All caching is same-origin only; non-GET requests (mutations) and cross-origin requests always go to the network. Successful `200` responses are cached unless marked `Cache-Control: no-store` (e.g. session endpoints stay uncached).
+
+| Request type | Strategy | Cache |
+|---|---|---|
+| `/_next/static/*` (hashed build assets) | Cache-first (immutable) | `st-<version>-static` |
+| Page navigations | Network-first → cached page → precached `/offline` fallback page | `st-<version>-pages` |
+| Media (`destination` image/video/audio/font or media file extension, incl. `<img>` photo files under `/api/photos/file/*`) | Cache-first | `st-<version>-media` |
+| `GET /api/auth/*` | Never cached — network only, `503` offline (session data must not survive logout) | — |
+| `GET /api/*` | Network-first → cached response → structured `503 { offline: true }` | `st-<version>-api` |
+| Other same-origin GET (icons, videos, manifest, …) | Stale-while-revalidate | `st-<version>-assets` |
+
+The offline fallback page lives at `app/offline/page.tsx` and is precached into the unversioned `st-shell` cache on install. On logout the page posts `CLEAR_CACHES` (`clearServiceWorkerCaches()` in `src/lib/notifications/client.ts`) — from all five explicit logout handlers **and** both forced/expired-session redirects in `app/(app)/[slug]/client-layout.tsx` (which skip `/api/auth/logout`). The worker then deletes every `st-*` cache **and the outbox IndexedDB** (queued entries carry the previous user's token/payloads and are deliberately sacrificed on logout — a documented tradeoff; already-synced entries are of course persisted server-side, and the indicator shows pending counts before logout), broadcasts `OUTBOX_UPDATE {pending:0, failed:0}` so open tabs reset the indicator, and re-precaches only the public offline page. Replay and wipe are serialized on one outbox task chain, so a replay in flight during logout cannot write an entry back after the wipe.
+
+**Cache versioning:** the build id is resolved once in `next.config.ts` (`generateBuildId`, git short hash with a per-build timestamp fallback for Docker) and inlined into client bundles as `NEXT_PUBLIC_BUILD_ID`. The app posts it to the worker (`SET_CACHE_VERSION` message, see `syncServiceWorkerCacheVersion()` in `src/lib/notifications/client.ts`). Runtime caches are named with that build id, so every deployment starts with fresh caches and outdated ones are purged only when a client reports a new build id (`SET_CACHE_VERSION`) — never during install/activate, where the fallback version `v1` is still in effect and purging could wipe the previous deployment's caches while the old worker still controls clients. Until the first message arrives the fallback version `v1` is used. Tests: `tests/service-worker.test.ts`.
+
+**Offline writes (outbox):** same-origin `/api/` mutations that fail because the network is unavailable are stored in an IndexedDB outbox (`sprout-track-outbox`, `public/sw.js`) and acknowledged to the app with a synthetic `202 { success: true, queued: true, offline: true, data: null }` — `data` is explicitly null, so callers must check `queued` before using `data` (see ContactForm). `/api/auth/*` (login/refresh) and `/api/hooks/*` (external webhooks, which have their own server-side dedupe) are never queued. Replay happens FIFO on Background Sync (`sync` event, tag `sprout-track-outbox-sync`) where supported, plus on a `REPLAY_OUTBOX` message from the page (window `online` event / app load — covers Safari/Firefox) and on worker activation.
+
+- **No duplicates:** every queued request gets an `Idempotency-Key` header; `withAuthContext` (`app/api/utils/auth.ts`) stores the first successful response per key in the log DB (`IdempotencyKey` model in `prisma/log-schema.prisma`, 48 h TTL) and returns it on replay. **Security (review r4760420471):** authentication runs BEFORE the lookup, and a stored response is only returned when key + caller identity (caretakerId/familyId) + method + path incl. query string all match and the row is younger than the TTL; concurrent same-key requests in one process share a single handler execution (in-flight map, each caller gets a cloned response) (enforced at lookup time, not only by the opportunistic cleanup) — an unauthenticated or different-family request with a known key gets 401/miss, never the stored family data.
+- **Expired tokens:** on a `401` during replay the worker calls `POST /api/auth/refresh-token` (httpOnly cookie) and retries once with the fresh access token.
+- **Multi-user / multi-device concurrency:** every device has its own service worker and its own IndexedDB outbox, so two devices (e.g. phone + tablet of the same family) queue and sync independently — each queued request gets its own `Idempotency-Key`, so the server creates both entries and never duplicates a replayed one. Entries carry their client-supplied event time, so simultaneous entries from several caretakers/devices for the same baby/family merge by time in the timeline; each device sees the others' entries on its next fetch once online (GETs are network-first). On a single device, all tabs share one worker + outbox; concurrent replay triggers (sync event + `online` from several tabs) are serialized by a mutex in the worker, and the `Idempotency-Key` dedupes server-side regardless. The only hard conflict is the one-active-session-per-baby rule (`/api/active-activity`, `/api/active-breastfeed` → `409`): the losing device keeps the entry as `failed` (deliberately never auto-retried — a 409 is a semantic conflict, not a transient error) and the `OfflineIndicator` shows a red banner with a Retry button (`RETRY_FAILED_OUTBOX` resets failed entries to pending and replays them once the user resolved the conflict). `404` on replay counts as success **only for DELETE** (already deleted/ended by another user/device); a `404` on POST/PUT/PATCH means the target no longer exists and is kept as `failed`. A `401` — even after a failed token refresh (e.g. expired refresh cookie) — keeps the entry **pending**, so it syncs after the next login. `5xx`/network errors keep the entry pending for the next sync. Known limits: offline a device cannot see another device's not-yet-synced entries, and the same event accidentally logged on two devices creates two entries (same as online); the Capacitor native shell does not register a service worker, so the outbox does not apply there.
+
+Tests: `tests/service-worker.test.ts` (outbox enqueue/replay/conflict/token-refresh), `tests/idempotency.test.ts` (server-side dedupe in `withAuthContext`).
 
 ### Push Event Handling
 When a push notification arrives:
@@ -50,7 +77,7 @@ When a user clicks a notification:
 4. If not open: opens a new window to the app
 
 ### Service Worker Updates
-Supports `skip-waiting` for immediate activation of updated service workers.
+Supports `skip-waiting` for immediate activation of updated service workers. Registrations use `updateViaCache: 'none'` so `sw.js` updates are always checked.
 
 ## Push Notification Architecture
 

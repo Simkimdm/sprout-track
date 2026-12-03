@@ -30,7 +30,8 @@ import { Loader2 } from 'lucide-react';
 import AccountExpirationBanner from '@/src/components/ui/account-expiration-banner';
 import NotificationSplashModal from '@/src/components/modals/NotificationSplashModal';
 import { PwaServiceWorker } from '@/src/components/PwaServiceWorker';
-import { checkPushSupport, checkSubscriptionStatus } from '@/src/lib/notifications/client';
+import { OfflineIndicator } from '@/src/components/OfflineIndicator';
+import { checkPushSupport, checkSubscriptionStatus, clearServiceWorkerCaches } from '@/src/lib/notifications/client';
 import { cacheDefaultBottleUnit } from '@/src/utils/defaultBottleUnit';
 import {
   logoutDestination,
@@ -374,6 +375,7 @@ function AppContent({ children }: { children: React.ReactNode }) {
     
     // Call the logout API to clear server-side cookies and invalidate the token
     try {
+      void clearServiceWorkerCaches();
       await fetch('/api/auth/logout', {
         method: 'POST',
         headers: {
@@ -413,6 +415,12 @@ function AppContent({ children }: { children: React.ReactNode }) {
     
     // Account holders go to the home page with the login modal open,
     // PIN users go to family root (which shows login UI)
+    // Forced logout / expired session skips /api/auth/logout — still clear cached
+    // family data, and BEFORE navigateToShell's early return so the native
+    // WebView clears its caches too. The outbox is KEPT (keepOutbox): unsynced
+    // offline entries must not be lost on an automatic logout — they sync after
+    // the next login as the same user.
+    void clearServiceWorkerCaches(true);
     if (navigateToShell({ type: 'loggedOut', reason })) return;
     router.push(logoutDestination({ isAccountAuth, familySlug, reason }));
   };
@@ -1053,6 +1061,7 @@ export default function AppLayout({
 
     // Call the logout API to clear server-side cookies and invalidate the token
     try {
+      void clearServiceWorkerCaches();
       await fetch('/api/auth/logout', {
         method: 'POST',
         headers: {
@@ -1083,6 +1092,12 @@ export default function AppLayout({
     // Redirect account holders to the home page (with the login modal open)
     // and PIN users to family root (which shows login UI)
     const familySlug = window.location.pathname.split('/')[1];
+    // Forced logout / expired session skips /api/auth/logout — still clear cached
+    // family data, and BEFORE navigateToShell's early return so the native
+    // WebView clears its caches too. The outbox is KEPT (keepOutbox): unsynced
+    // offline entries must not be lost on an automatic logout — they sync after
+    // the next login as the same user.
+    void clearServiceWorkerCaches(true);
     if (navigateToShell({ type: 'loggedOut', reason })) return;
     window.location.href = logoutDestination({ isAccountAuth, familySlug, reason });
   };
@@ -1095,6 +1110,7 @@ export default function AppLayout({
             <ThemeProvider>
               <ToastProvider>
                 <PwaServiceWorker />
+                <OfflineIndicator />
                 <DynamicTitle />
                 <AppContent>{children}</AppContent>
               </ToastProvider>

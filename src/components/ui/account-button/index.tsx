@@ -17,6 +17,7 @@ import { literata, alegreyaSans } from '@/src/components/landing/fonts';
 
 import './account-button.css';
 import '@/src/components/ui/storybook-drawer/storybook-drawer.css';
+import { clearServiceWorkerCaches } from '@/src/lib/notifications/client';
 
 interface AccountStatus {
   accountId: string;
@@ -162,6 +163,7 @@ export function AccountButton({
       // Call the logout API to invalidate the token server-side
       const token = localStorage.getItem('authToken');
       if (token) {
+        void clearServiceWorkerCaches();
         await fetch('/api/auth/logout', {
           method: 'POST',
           headers: {

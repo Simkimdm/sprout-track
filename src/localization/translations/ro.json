@@ -2801,5 +2801,10 @@
   "Your payment was processed, but we encountered an issue activating your account. Please contact support or try logging out and back in.": "Plata dvs. a fost procesată, dar am întâmpinat o problemă la activarea contului. Vă rugăm să contactați asistența sau să încercați să vă deconectați și să vă reconectați.",
   "Your Personal PIN (6-10 digits)": "PIN-ul dvs. personal (6-10 cifre)",
   "Your Personal Profile": "Profilul dvs. personal",
-  "Zero “did anyone change him?” texts sent today.": "Zero mesaje de tipul „i-a schimbat cineva scutecul?” trimise azi."
+  "Zero “did anyone change him?” texts sent today.": "Zero mesaje de tipul „i-a schimbat cineva scutecul?” trimise azi.",
+  "You're offline": "Offline",
+  "This page could not be loaded. Previously visited pages and data are still available, but new entries need an internet connection.": "Această pagină nu a putut fi încărcată. Paginile și datele vizitate anterior sunt în continuare disponibile, dar intrările noi necesită o conexiune la internet.",
+  "Offline — new entries are queued and sync automatically when you're back online.": "Offline — intrările noi sunt puse în coadă și sincronizate automat când revii online.",
+  "Changes pending — they sync automatically when you're back online.": "Modificări în așteptare — se vor sincroniza automat când revii online.",
+  "Some changes could not be synced (e.g. another user started an activity for this baby). Please review them.": "Unele modificări nu au putut fi sincronizate (de ex. un alt utilizator a început o activitate pentru acest bebel). Verifică-le."
 }

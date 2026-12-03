@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { logApiCall, getClientInfo } from './api-logger';
 import { setupTokenMayTarget } from './setup-token-scope';
+import { getIdempotentResponse, storeIdempotentResponse } from './idempotency';
 
 // Secret key for JWT signing - always sourced from the environment.
 // Using a getter function to always read the latest value from process.env
@@ -646,11 +647,15 @@ export function withAccountOwner<T>(
  * @param handler The API route handler function that receives auth context
  * @returns A wrapped handler with authentication check
  */
+// In-flight idempotent requests: concurrent requests carrying the same
+// Idempotency-Key share a single handler execution (see withAuthContext).
+const inflightIdempotentRequests = new Map<string, Promise<NextResponse<any>>>();
+
 export function withAuthContext<T>(
   handler: (req: NextRequest, authContext: AuthResult) => Promise<NextResponse<ApiResponse<T>>>
 ) {
-  return async (req: NextRequest): Promise<NextResponse<ApiResponse<T | null>>> => {
-    const authResult = await getAuthenticatedUser(req);
+  const handlerWithAuth = async (req: NextRequest, preAuth?: AuthResult): Promise<NextResponse<ApiResponse<T | null>>> => {
+    const authResult = preAuth ?? await getAuthenticatedUser(req);
     
     if (!authResult.authenticated) {
       return NextResponse.json<ApiResponse<null>>(
@@ -791,6 +796,62 @@ export function withAuthContext<T>(
     // All caretakers (including system ones) should maintain their ID for proper authorization
     
     return handler(req, authResult);
+  };
+
+  // Offline outbox replays tag mutations with an Idempotency-Key header so a
+  // replayed request returns the original response instead of writing twice.
+  // SECURITY: authenticate BEFORE the idempotency lookup and scope the stored
+  // response to the caller (caretaker/family) + method + path + TTL — a stored
+  // response can contain family data and must never be returned to a different
+  // or unauthenticated caller (review r4760420471).
+  return async (req: NextRequest): Promise<NextResponse<ApiResponse<T | null>>> => {
+    const idempotencyKey = req.method !== 'GET' ? req.headers.get('idempotency-key') : null;
+    if (!idempotencyKey) {
+      return handlerWithAuth(req);
+    }
+    const authResult = await getAuthenticatedUser(req);
+    if (!authResult.authenticated) {
+      return NextResponse.json<ApiResponse<null>>(
+        { success: false, error: 'Authentication required' },
+        { status: 401 }
+      );
+    }
+    const url = new URL(req.url);
+    const context = {
+      method: req.method,
+      path: url.pathname + url.search,
+      caretakerId: authResult.caretakerId ?? null,
+      familyId: authResult.familyId ?? null,
+    };
+    const cached = await getIdempotentResponse(idempotencyKey, context);
+    if (cached) {
+      return NextResponse.json(cached.body as ApiResponse<T | null>, { status: cached.status });
+    }
+    // Concurrent requests with the same key share one execution (in-flight
+    // map), so the handler runs only once per key within this process. The map
+    // key includes the caller scope: a stored response may contain family
+    // data and must never be shared with a different caller, even if they
+    // somehow send the same key concurrently.
+    const inflightKey = `${idempotencyKey}:${context.caretakerId ?? ''}:${context.familyId ?? ''}`;
+    let inflight = inflightIdempotentRequests.get(inflightKey) as Promise<NextResponse<ApiResponse<T | null>>> | undefined;
+    if (!inflight) {
+      inflight = (async () => {
+        const response = await handlerWithAuth(req, authResult);
+        if (response.status >= 200 && response.status < 300) {
+          await storeIdempotentResponse(idempotencyKey, context, response);
+        }
+        return response;
+      })();
+      inflightIdempotentRequests.set(inflightKey, inflight);
+      try {
+        // clone per caller: sharing one Response object would break the second
+        // caller's body read ("Body has already been read")
+        return await inflight.then((r) => r.clone() as NextResponse<ApiResponse<T | null>>);
+      } finally {
+        inflightIdempotentRequests.delete(inflightKey);
+      }
+    }
+    return inflight.then((r) => r.clone() as NextResponse<ApiResponse<T | null>>);
   };
 }
 
