@@ -36,7 +36,7 @@ A `503 {offline:true}` from the API branch is classified as "transient" by `clas
 
 **Pull-to-refresh:** the log-entry timeline (`TimelineV2ActivityList`) supports a pull-down gesture at scroll top (threshold 70 px) that calls `refreshCurrentDay()` in `TimelineV2` — a forced re-fetch of the selected day bypassing the in-memory cache.
 
-**Cache versioning:** the build id is resolved once in `next.config.ts` (`generateBuildId`; git short hash locally, per-build timestamp in Docker) and inlined as `NEXT_PUBLIC_BUILD_ID`. The client posts it to the worker (`SET_CACHE_VERSION`), runtime caches are named with it, and outdated caches are purged **only** on `SET_CACHE_VERSION` — never during install/activate, where the fallback version `v1` is still in effect and purging could wipe the previous deployment's caches while the old worker still controls clients.
+**Cache versioning:** the build id is resolved once in `next.config.ts` (`generateBuildId`; git short hash locally, per-build timestamp in Docker) and inlined as `NEXT_PUBLIC_BUILD_ID`. The client posts it to the worker (`SET_CACHE_VERSION`), runtime caches are named with it, and outdated caches are purged **only** on `SET_CACHE_VERSION` — never during install/activate, where the fallback version `v1` is still in effect and purging could wipe the previous deployment's caches while the old worker still controls clients. The reported id is also persisted in the outbox DB's `meta` store (key `cacheVersion`) and restored when the worker starts (`cacheVersionReady` in `public/sw.js`): module state is lost whenever the browser terminates the worker, and an offline PWA launch would otherwise read/write `st-v1-*` caches while the real data lives in `st-<buildId>-*`. A restore never overrides a version already set in the current worker instance, and invalid persisted values are ignored.
 
 **Logout on shared devices:** every logout path — the five explicit `/api/auth/logout` handlers **and** both forced/expired-session redirects in `app/(app)/[slug]/client-layout.tsx` (before the `navigateToShell` early return, so the native WebView clears too) — calls `clearServiceWorkerCaches()` (`src/lib/notifications/client.ts`), which posts `CLEAR_CACHES`. The worker then deletes every `st-*` cache and re-precaches only the public `/offline` page. The **outbox is wiped only on explicit logout** (`keepOutbox` false): on forced/auto logout (idle timeout, expired session — possibly while offline) `keepOutbox: true` keeps pending entries, so unsynced changes are not lost; they sync after the next login as the same user (tokens are never persisted in the outbox, the replay attaches a fresh one via the refresh cookie, and the idempotency context matches the same caretaker/family). A replay under a *different* user on a shared device fails the route-level family check (403/404 → `failed`), so nothing crosses families. The worker broadcasts `OUTBOX_UPDATE` with the real counts (0/0 after a wipe).
 
@@ -59,8 +59,10 @@ replay FIFO  (Background Sync event | REPLAY_OUTBOX from page on 'online'/load |
 ```
 
 - **Never queued:** `/api/auth/*` (login/refresh), `/api/hooks/*` (external webhooks have their own dedupe), `/api/app-config/verify-admin-password`.
+- **Size limit:** bodies larger than 8 MiB (`OUTBOX_MAX_BODY_BYTES`, e.g. multi-MB photo uploads) are not queued — they would risk the IndexedDB quota and be lost silently when the write is rejected. The app instead gets a distinct `413 { success:false, error:'offline-queue-limit', queued:false }` with header `X-Offline-Queue-Rejected: body-too-large`, so the UI can tell the user the entry was **not** saved.
 - The online request is also tagged with the `Idempotency-Key` (via `new Request(request, { headers, duplex: 'half' })` — FetchEvent headers are immutable in real browsers), so even a lost response after server-side processing dedupes on replay.
 - The `202` body carries `data: null` explicitly; callers must check `queued` before using `data` (see `ContactForm`).
+- **Push subscription renewal:** on `pushsubscriptionchange` (push-service token rotation, permission revoked in browser settings) the worker fetches a fresh VAPID key, calls `pushManager.subscribe()` again and POSTs the new subscription to `/api/notifications/subscribe` (that POST itself is outbox-queued when offline).
 
 ### Replay and per-entry outcomes
 
@@ -144,10 +146,13 @@ This is the *only* hard conflict: the server enforces one active session per bab
 | Bearer token at rest | The outbox never stores the `authorization` header (denylist at enqueue, stripped again on every write-back); at replay a fresh token is attached **in-memory only** via the refresh cookie |
 | Same event logged on two devices by accident | Two entries (same as online today; keys are per request, not per event) |
 | Safari/Firefox (no Background Sync) | Replay via `REPLAY_OUTBOX` on window `online` and on app load |
+| Offline PWA launch after the browser killed the worker | Cache version restored from IndexedDB (`cacheVersionReady`), offline page/API caches hit immediately |
+| Offline mutation with a body over 8 MiB | `413` with `X-Offline-Queue-Rejected`, nothing queued, nothing lost silently |
+| Push subscription revoked/rotated by the push service | `pushsubscriptionchange` resubscribes and re-registers with the server |
 
 ## Tests
 
-- `tests/service-worker.test.ts` (29 tests): caching strategies, offline fallbacks, no-store, `/api/auth` exclusion, outbox enqueue/202, FIFO replay, 409→failed, 404 rules, 401→refresh/pending, mutex, logout wipe incl. race, `CLEAR_CACHES`, cache versioning, push.
+- `tests/service-worker.test.ts` (39 tests): caching strategies, offline fallbacks, no-store, `/api/auth` exclusion, outbox enqueue/202, outbox size limit (413 vs. queued at the limit), FIFO replay, 409→failed, 404 rules, 401→refresh/pending, mutex, logout wipe incl. race, `CLEAR_CACHES`, cache versioning incl. persistence across a worker restart, push, `pushsubscriptionchange` resubscribe.
 - `tests/idempotency.test.ts` (11 tests): auth-before-lookup, caller/path/query/TTL scoping, in-flight dedupe, store-only-on-2xx, GET passthrough.
 
 See also [PWA and Notifications](./PWAAndNotifications.md) for the manifest/install/push side.
