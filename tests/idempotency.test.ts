@@ -282,7 +282,7 @@ describe('withAuthContext idempotency (offline outbox replay)', () => {
     expect(r2.status).toBe(201);
     // each response was stored under its own caller context
     const storedContexts = mocks.logPrisma.idempotencyKey.create.mock.calls.map(
-      (c) => (c[0] as any).data.familyId
+      (c) => ((c as any[])[0] as any).data.familyId
     );
     expect(storedContexts).toEqual(['fam1', 'fam2']);
   });
@@ -300,7 +300,7 @@ describe('withAuthContext idempotency (offline outbox replay)', () => {
     // 1% roll: cap check runs, over the cap the caller's oldest rows are dropped
     mocks.logPrisma.idempotencyKey.count.mockResolvedValue(600);
     mocks.logPrisma.idempotencyKey.findMany.mockResolvedValue(
-      Array.from({ length: 50 }, (_, i) => ({ key: `old-${i}` }))
+      Array.from({ length: 50 }, (_, i) => ({ key: `old-${i}` })) as any
     );
     randomSpy.mockReturnValue(0.001);
     await route(makeReq('POST', 'key-cap-2'));
