@@ -755,3 +755,18 @@ html.dark .timeline-thumb-more {
 html.dark .full-log-timeline-activity-icon.bg-white {
   background: transparent;
 }
+
+/* Pull-to-refresh indicator above the timeline list */
+.timeline-pull-indicator {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  overflow: hidden;
+  transition: height 0.15s ease-out;
+  color: #6b7280;
+}
+
+html.dark .timeline-pull-indicator {
+  color: #9ca3af;
+}
