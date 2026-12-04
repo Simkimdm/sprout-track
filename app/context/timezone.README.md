@@ -105,7 +105,7 @@ function MyComponent() {
 | `formatDateOnly` | `(isoString: string \| null \| undefined) => string` | Format a date-only representation of an ISO date string |
 | `formatDateTime` | `(isoString: string \| null \| undefined) => string` | Format a date and time representation of an ISO date string |
 | `calculateDurationMinutes` | `(startIsoString: string \| null \| undefined, endIsoString: string \| null \| undefined) => number` | Calculate the duration between two ISO date strings in minutes |
-| `formatDuration` | `(minutes: number) => string` | Format a duration in minutes to a human-readable string (HH:MM) |
+| `formatDuration` | `(minutes: number) => string` | Format a duration in minutes to a human-readable string (HH:MM below 24 h, compact day format like "12d 22m" from 24 h on) |
 | `isToday` | `(isoString: string \| null \| undefined) => boolean` | Check if a date is today in the user's timezone |
 | `isYesterday` | `(isoString: string \| null \| undefined) => boolean` | Check if a date is yesterday in the user's timezone |
 | `isDaylightSavingTime` | `(date: Date, timezone: string) => boolean` | Check if a date is in DST for a specific timezone |
@@ -198,16 +198,18 @@ const minutes = calculateDurationMinutes(
 
 ### `formatDuration(minutes)`
 
-Formats a duration in minutes to a human-readable string (HH:MM).
+Formats a duration in minutes to a human-readable string (HH:MM below 24 h, compact day format from 24 h on).
 
 **Parameters:**
 - `minutes`: The duration in minutes
 
-**Returns:** A formatted duration string in HH:MM format.
+**Returns:** A formatted duration string, e.g. "1:30" below 24 h or "1d 1h 30m" from 24 h on.
 
 ```typescript
 const formattedDuration = formatDuration(90);
 // "1:30"
+formatDuration(1530);
+// "1d 1h 30m"
 ```
 
 ### `isToday(isoString)`

@@ -9,6 +9,7 @@ import {
   formatDateLong,
   formatDateTimeDisplay as formatDateTimeUtil,
 } from '@/src/utils/dateFormat';
+import { formatDurationShort } from '@/src/utils/latestStatus';
 
 /**
  * Interface for the timezone context
@@ -55,7 +56,7 @@ interface TimezoneContextType {
   calculateDurationMinutes: (startIsoString: string | null | undefined, endIsoString: string | null | undefined) => number;
   
   /**
-   * Format a duration in minutes to a human-readable string (HH:MM)
+   * Format a duration in minutes to a human-readable string (HH:MM below 24 h, day format from 24 h on)
    */
   formatDuration: (minutes: number) => string;
   
@@ -355,13 +356,10 @@ export function TimezoneProvider({ children }: { children: ReactNode }) {
   };
 
   /**
-   * Format a duration in minutes to a human-readable string (HH:MM)
+   * Format a duration in minutes to a human-readable string (HH:MM below 24 h,
+   * compact day format from 24 h on, e.g. "12d 22m" or "1d 1h 30m")
    */
-  const formatDuration = (minutes: number): string => {
-    const hours = Math.floor(minutes / 60);
-    const mins = minutes % 60;
-    return `${hours}:${mins.toString().padStart(2, '0')}`;
-  };
+  const formatDuration = (minutes: number): string => formatDurationShort(minutes);
 
   /**
    * Check if a date is today in the user's timezone

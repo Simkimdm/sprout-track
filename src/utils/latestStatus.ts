@@ -184,6 +184,18 @@ export function isPastWarning(minutes: number, warningTime: string | null | unde
   return threshold !== null && minutes >= threshold;
 }
 
+/** Compact duration for badges/tiles: "H:MM" below 24 h, from 24 h on e.g. "12d 22m" or "1d 1h 30m". */
+export function formatDurationShort(minutes: number): string {
+  const total = Math.max(0, Math.floor(minutes));
+  const days = Math.floor(total / 1440);
+  const hours = Math.floor((total % 1440) / 60);
+  const mins = total % 60;
+  if (days > 0) {
+    return [`${days}d`, ...(hours > 0 ? [`${hours}h`] : []), `${mins}m`].join(' ');
+  }
+  return `${hours}:${mins.toString().padStart(2, '0')}`;
+}
+
 /** Screen-reader duration, e.g. "1 hour 23 minutes"; from 24 h on in days, e.g. "1 day 2 hours 30 minutes". */
 export function formatDurationLabel(minutes: number, t: (key: string) => string): string {
   const days = Math.floor(minutes / 1440);
