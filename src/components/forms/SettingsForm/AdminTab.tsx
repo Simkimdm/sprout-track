@@ -18,6 +18,7 @@ import { Switch } from '@/src/components/ui/switch';
 import { useLocalization } from '@/src/context/localization';
 import ApiKeyManager from './ApiKeyManager';
 import ApiGuide from './ApiGuide';
+import IosShortcuts from './IosShortcuts';
 import ExternalImport from '@/src/components/ExternalImport';
 
 interface AdminTabProps {
@@ -83,6 +84,11 @@ export default function AdminTab({
       {/* API Integration Guide */}
       <div className="border-t border-slate-200 pt-6">
         <ApiGuide babies={babies} />
+      </div>
+
+      {/* iOS Shortcuts */}
+      <div className="border-t border-slate-200 pt-6">
+        <IosShortcuts babies={babies} />
       </div>
 
       {/* Authentication Settings */}

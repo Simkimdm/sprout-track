@@ -2828,5 +2828,16 @@
   "Your payment was processed, but we encountered an issue activating your account. Please contact support or try logging out and back in.": "Plata dvs. a fost procesată, dar am întâmpinat o problemă la activarea contului. Vă rugăm să contactați asistența sau să încercați să vă deconectați și să vă reconectați.",
   "Your Personal PIN (6-10 digits)": "PIN-ul dvs. personal (6-10 cifre)",
   "Your Personal Profile": "Profilul dvs. personal",
-  "Zero “did anyone change him?” texts sent today.": "Zero mesaje de tipul „i-a schimbat cineva scutecul?” trimise azi."
+  "Zero “did anyone change him?” texts sent today.": "Zero mesaje de tipul „i-a schimbat cineva scutecul?” trimise azi.",
+  "iOS Shortcuts": "",
+  "Download ready-made shortcuts for the iOS Shortcuts app: start or stop breastfeeding and jump straight to app pages — usable from the Lock Screen and Home Screen widgets.": "",
+  "API key for the shortcuts": "",
+  "Paste an API key with write access here. It is only embedded into the downloaded .shortcut file on this device.": "",
+  "No API key entered — the downloaded shortcut contains a placeholder. After importing, replace it with your API key inside the Shortcuts app.": "",
+  "Feeding shortcuts": "",
+  "Page shortcuts": "",
+  "How to set up on your iPhone": "",
+  "Download a .shortcut file below (directly on your iPhone or via AirDrop), tap the file and choose “Add Shortcut”. Then add the Shortcuts widget to your Lock Screen or Home Screen and select the shortcut, or add the shortcut to your Home Screen via its share sheet.": "",
+  "Open dashboard": "",
+  "Breastfeeding shortcuts for {babyName}": ""
 }

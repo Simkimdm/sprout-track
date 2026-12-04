@@ -2828,5 +2828,16 @@
   "Your payment was processed, but we encountered an issue activating your account. Please contact support or try logging out and back in.": "आपका भुगतान हो गया, लेकिन आपका खाता सक्रिय करने में हमें समस्या आई। कृपया सहायता से संपर्क करें या लॉग आउट करके फिर से लॉग इन करें।",
   "Your Personal PIN (6-10 digits)": "आपका निजी पिन (6-10 अंक)",
   "Your Personal Profile": "आपकी निजी प्रोफ़ाइल",
-  "Zero “did anyone change him?” texts sent today.": "आज “क्या किसी ने उसका डायपर बदला?” वाला एक भी मैसेज नहीं भेजा गया।"
+  "Zero “did anyone change him?” texts sent today.": "आज “क्या किसी ने उसका डायपर बदला?” वाला एक भी मैसेज नहीं भेजा गया।",
+  "iOS Shortcuts": "iOS शॉर्टкат्स",
+  "Download ready-made shortcuts for the iOS Shortcuts app: start or stop breastfeeding and jump straight to app pages — usable from the Lock Screen and Home Screen widgets.": "iOS शॉートкат्स ऐप के लिए तैयार शॉर्टкат डाउनलोड करें: स्तनपान शुरू या बंद करें और सीधे ऐप के पेज खोलें — लॉक स्क्रीन और होम स्क्रीन widget से usable।",
+  "API key for the shortcuts": "शॉर्टкат्स के लिए API key",
+  "Paste an API key with write access here. It is only embedded into the downloaded .shortcut file on this device.": "यहाँ write एक्सेस वाली API key पेस्ट करें। यह sirf iss device पर download की गई .shortcut फ़ाइल में embed की जाती है।",
+  "No API key entered — the downloaded shortcut contains a placeholder. After importing, replace it with your API key inside the Shortcuts app.": "कोई API key नहीं डाली गई — download किए गए शॉर्टкат में placeholder है। Import के बाद, शॉートкат्स ऐप में उसे अपनी API key से बदलें।",
+  "Feeding shortcuts": "फीडिंग शॉर्टкат्स",
+  "Page shortcuts": "पेज शॉートкат्स",
+  "How to set up on your iPhone": "iPhone पर kaise set up karein",
+  "Download a .shortcut file below (directly on your iPhone or via AirDrop), tap the file and choose “Add Shortcut”. Then add the Shortcuts widget to your Lock Screen or Home Screen and select the shortcut, or add the shortcut to your Home Screen via its share sheet.": "नीचे से .shortcut फ़ाइल download karein (seedha iPhone par ya AirDrop se), फ़ाइल par tap karein aur “Add Shortcut” chunen। Phir Lock Screen ya Home Screen par Shortcuts widget add karein aur us shortcut ko select karein — ya shortcut ke share sheet se use Home Screen par add karein।",
+  "Open dashboard": "डैशबोर्ड खोलें",
+  "Breastfeeding shortcuts for {babyName}": "{babyName} के लिए स्तनपान शॉर्टкат्स"
 }
