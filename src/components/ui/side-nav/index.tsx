@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef, Suspense } from 'react';
 import ChangelogModal from '@/src/components/modals/changelog';
+import ShortcutsModal from '@/src/components/modals/ShortcutsModal';
 import FeedbackPage from '@/src/components/forms/FeedbackForm/FeedbackPage';
 import dynamic from 'next/dynamic';
 import { X, Settings, LogOut, MessageSquare, CreditCard, Clock, Loader2, ExternalLink } from 'lucide-react';
@@ -184,6 +185,7 @@ export const SideNav: React.FC<SideNavProps> = ({
   const { dateFormat } = useTimezone();
   const [isSystemDarkMode, setIsSystemDarkMode] = useState<boolean>(false);
   const [showChangelog, setShowChangelog] = useState<boolean>(false);
+  const [showShortcuts, setShowShortcuts] = useState<boolean>(false);
   const [showFeedback, setShowFeedback] = useState<boolean>(false);
   const [showPaymentModal, setShowPaymentModal] = useState<boolean>(false);
   const [accountStatus, setAccountStatus] = useState<AccountStatus | null>(null);
@@ -490,6 +492,16 @@ export const SideNav: React.FC<SideNavProps> = ({
             onClick={onNavigate}
             className="side-nav-item"
           />
+          <SideNavItem
+            path=""
+            label={t('Shortcuts & Widgets')}
+            isActive={false}
+            onClick={() => {
+              setShowShortcuts(true);
+              onClose();
+            }}
+            className="side-nav-item"
+          />
         </nav>
 
         {/* Version display at bottom of nav items */}
@@ -588,6 +600,13 @@ export const SideNav: React.FC<SideNavProps> = ({
             </>
           )}
         </div>
+
+        {/* Shortcuts & Widgets deep links */}
+        <ShortcutsModal
+          open={showShortcuts}
+          onClose={() => setShowShortcuts(false)}
+          familySlug={familySlug}
+        />
 
         {/* Changelog Modal */}
         <ChangelogModal

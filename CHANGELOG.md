@@ -4,6 +4,12 @@
 
 ### Changes
 
+#### Shortcuts & Quick Actions
+
+- Deep-link quick actions that can be triggered from an iOS Shortcut ("Open URL"), a home-screen widget, a Shortcuts automation (e.g. NFC tag or Focus mode), or the native app's URL scheme (`sprouttrack://quick/...`): `?quick=feed-start` (with optional `side=LEFT|RIGHT`, otherwise the opposite of the last side), `?quick=feed-stop`, `?quick=feed-switch`, and `?quick=bottle` (logs a bottle with the average amount). The action runs when the link is opened inside the app and shows a toast; the query params are cleaned from the URL afterwards
+- The web-app manifest now exposes **shortcuts** (feeding actions + Log Entry / Full Log / Calendar / Photos / Reports pages) for the home-screen long-press menu
+- New **Shortcuts & Widgets** entry in the side navigation listing all deep-link URLs with copy buttons and setup instructions for iOS Shortcuts/widgets
+
 #### Log & Timeline
 
 - Unified the diaper filters across the daily timeline and full log: **Diaper** now summarizes all diaper changes ("Wickeln"), with separate **Wet Diapers** ("Nasse Windel", WET+BOTH) and **Poops** ("Stuhlgang", DIRTY+BOTH) filters alongside it; with no filter active, entries stay separated as before
