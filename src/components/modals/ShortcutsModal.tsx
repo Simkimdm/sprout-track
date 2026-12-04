@@ -84,7 +84,7 @@ export default function ShortcutsModal({ open, onClose, familySlug }: ShortcutsM
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-6">
+        <div className="space-y-6 min-w-0">
           <div>
             <h3 className="form-label mb-2">{t('Quick actions')}</h3>
             <div>
