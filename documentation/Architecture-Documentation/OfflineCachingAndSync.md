@@ -19,12 +19,12 @@ The worker is registered with `updateViaCache: 'none'` so `sw.js` updates are al
 
 ## Reading offline (Cache Storage)
 
-Only same-origin GET requests are cached; cross-origin traffic and all non-GET requests pass through (mutations go to the outbox, see below). Only `200` responses without `Cache-Control: no-store` are cached.
+Only same-origin GET requests are cached; cross-origin traffic and all non-GET requests pass through (mutations go to the outbox, see below). Only `200` responses without `Cache-Control: no-store` are cached — except page navigations, which are cached even when `no-store` (see table below).
 
 | Request | Strategy | Cache |
 |---|---|---|
 | `/_next/static/*` (hashed build assets) | Cache-first (immutable) | `st-<build>-static` |
-| Page navigations | Network-first → cached page → precached `/offline` page | `st-<build>-pages` |
+| Page navigations | Network-first → cached page → precached `/offline` page. HTML is cached even when `no-store` (Next.js marks dynamic pages `no-store`; the cache is only read when the network fails and is wiped on logout via `CLEAR_CACHES`), so an offline **reload** of a visited page still loads the app | `st-<build>-pages` |
 | Media (`destination` image/video/audio/font or media extension; includes `<img>` photo files under `/api/photos/file/*`) | Cache-first | `st-<build>-media` |
 | `GET /api/auth/*` | **Never cached** — network only, `503 {offline:true}` offline | — |
 | `GET /api/*` | Network-first → cached response → structured `503 {offline:true}` | `st-<build>-api` |
@@ -141,6 +141,7 @@ This is the *only* hard conflict: the server enforces one active session per bab
 |---|---|
 | First install while offline | Install never fails; shell precache retried on later loads |
 | Navigation offline, page never visited | Serves precached `/offline` page |
+| Reload offline, page visited before | Serves the cached page HTML (even `no-store`), then cached `/_next/static/*` assets and cached API GETs — full app loads offline |
 | API GET offline, never cached | `503 {offline:true}` |
 | Quota error while writing cache | Never breaks the network response (`putInCache` swallows errors) |
 | Cache put fails / SWR without cache entry | Network error propagates (no `undefined` responses) |
