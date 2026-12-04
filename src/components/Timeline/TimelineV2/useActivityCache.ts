@@ -1,6 +1,7 @@
 import { useRef, useCallback } from 'react';
 import { ActivityType } from '../types';
 import { getActivityTime } from '../utils';
+import { getPendingOfflineActivities } from '@/src/utils/offlineOutbox';
 
 interface CacheEntry {
   activities: ActivityType[];
@@ -65,6 +66,26 @@ export function useActivityCache() {
   const abortRef = useRef<AbortController | null>(null);
   const heatmapCache = useRef<{ activities: ActivityType[]; fetchedAt: number; windowKey: string } | null>(null);
   const statsHistoryCache = useRef<{ activities: ActivityType[]; fetchedAt: number; windowKey: string } | null>(null);
+
+  // While offline, GET /api/timeline is answered by the service worker from
+  // its cache with the last online response, which cannot contain entries
+  // created offline (those sit in the SW outbox until the replay). Merge the
+  // pending creates into the per-day buckets so they are visible immediately.
+  const applyPendingOffline = useCallback(async (
+    babyId: string,
+    dateKeys: string[],
+    buckets: Map<string, ActivityType[]>,
+  ): Promise<void> => {
+    if (typeof navigator !== 'undefined' && navigator.onLine) return;
+    const pending = await getPendingOfflineActivities(babyId);
+    if (pending.length === 0) return;
+    const pendingBuckets = bucketByDate(pending);
+    for (const key of dateKeys) {
+      const existing = buckets.get(key) || [];
+      const extras = (pendingBuckets.get(key) || []).filter((p) => !existing.some((b) => b.id === p.id));
+      if (extras.length > 0) buckets.set(key, [...existing, ...extras]);
+    }
+  }, []);
 
   const isCached = useCallback((dateKey: string): boolean => {
     const entry = cache.current.get(dateKey);
@@ -137,13 +158,19 @@ export function useActivityCache() {
     // If everything is cached, return from cache
     if (uncachedKeys.length === 0) {
       const centerKey = toDateKey(centerDate);
-      const allActivities: ActivityType[] = [];
+      const cachedBuckets = new Map<string, ActivityType[]>();
       for (const key of dateKeys) {
         const cached = getActivitiesForDate(key);
-        if (cached) allActivities.push(...cached);
+        if (cached) cachedBuckets.set(key, cached);
+      }
+      await applyPendingOffline(babyId, dateKeys, cachedBuckets);
+      const allActivities: ActivityType[] = [];
+      for (const key of dateKeys) {
+        const bucket = cachedBuckets.get(key);
+        if (bucket) allActivities.push(...bucket);
       }
       return {
-        activities: getActivitiesForDate(centerKey) || [],
+        activities: cachedBuckets.get(centerKey) || [],
         allActivities
       };
     }
@@ -153,6 +180,7 @@ export function useActivityCache() {
 
       // Bucket into per-day cache
       const buckets = bucketByDate(activities);
+      await applyPendingOffline(babyId, dateKeys, buckets);
       const now = Date.now();
 
       // Store each day's bucket in cache
@@ -164,9 +192,14 @@ export function useActivityCache() {
       }
 
       const centerKey = toDateKey(centerDate);
+      const allActivities: ActivityType[] = [];
+      for (const key of dateKeys) {
+        const bucket = buckets.get(key);
+        if (bucket) allActivities.push(...bucket);
+      }
       return {
         activities: cache.current.get(centerKey)?.activities || [],
-        allActivities: activities
+        allActivities
       };
     } catch (error: any) {
       if (error.name === 'AbortError') {
@@ -177,14 +210,20 @@ export function useActivityCache() {
       // Offline / server error: fall back to whatever is cached for the
       // requested days instead of wiping the view to an empty list.
       const centerKey = toDateKey(centerDate);
-      const allCached: ActivityType[] = [];
+      const fallbackBuckets = new Map<string, ActivityType[]>();
       for (const key of dateKeys) {
         const cached = getActivitiesForDate(key);
-        if (cached) allCached.push(...cached);
+        if (cached) fallbackBuckets.set(key, cached);
       }
-      return { activities: getActivitiesForDate(centerKey) || [], allActivities: allCached };
+      await applyPendingOffline(babyId, dateKeys, fallbackBuckets);
+      const allCached: ActivityType[] = [];
+      for (const key of dateKeys) {
+        const bucket = fallbackBuckets.get(key);
+        if (bucket) allCached.push(...bucket);
+      }
+      return { activities: fallbackBuckets.get(centerKey) || [], allActivities: allCached };
     }
-  }, [isCached, getActivitiesForDate, fetchFromApi]);
+  }, [isCached, getActivitiesForDate, fetchFromApi, applyPendingOffline]);
 
   const refreshDate = useCallback(async (
     babyId: string,
@@ -198,16 +237,23 @@ export function useActivityCache() {
     try {
       const activities = await fetchFromApi(babyId, startDate, endDate);
       const dateKey = toDateKey(date);
+      const buckets = bucketByDate(activities);
+      await applyPendingOffline(babyId, [dateKey], buckets);
+      const merged = buckets.get(dateKey) || [];
       cache.current.set(dateKey, {
-        activities,
+        activities: merged,
         fetchedAt: Date.now()
       });
-      return activities;
+      return merged;
     } catch (error) {
       console.error('Error refreshing date:', error);
-      return cache.current.get(toDateKey(date))?.activities || [];
+      const dateKey = toDateKey(date);
+      const cached = cache.current.get(dateKey)?.activities || [];
+      const buckets = new Map<string, ActivityType[]>([[dateKey, cached]]);
+      await applyPendingOffline(babyId, [dateKey], buckets);
+      return buckets.get(dateKey) || [];
     }
-  }, [fetchFromApi]);
+  }, [fetchFromApi, applyPendingOffline]);
 
   const invalidateDate = useCallback((date: Date) => {
     cache.current.delete(toDateKey(date));
