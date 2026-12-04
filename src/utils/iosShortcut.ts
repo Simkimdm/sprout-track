@@ -51,10 +51,11 @@ export function toShortcutXml(root: { [key: string]: PlistValue }): string {
 function newUuid(): string {
   const c = globalThis.crypto;
   if (c && typeof c.randomUUID === 'function') return c.randomUUID().toUpperCase();
-  return 'XXXXXXXX-XXXX-4XXX-YXXX-XXXXXXXXXXXX'.replace(/[XY]/g, (ch) => {
-    const r = (Math.random() * 16) | 0;
-    return (ch === 'X' ? r : (r & 0x3) | 0x8).toString(16).toUpperCase();
-  });
+  const b = c.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const hex = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`.toUpperCase();
 }
 
 function textToken(value: string): PlistValue {
