@@ -29,6 +29,7 @@ index.tsx (Main Component)
 - **Activity Filtering**: Filter activities by type (sleep, feed, diaper, bath, note)
 - **Daily Statistics**: View summary statistics for the selected day
 - **Activity List**: Scrollable list of activities with visual indicators
+- **Pull-to-Refresh**: On the log-entry page, a downward drag refreshes the day's logs when started anywhere at the top of the page (log list, header/navbar, or filter bar), not only on the list itself. Implemented via `usePullToRefresh` (`src/hooks/usePullToRefresh.ts`) with the gesture decision logic in `src/utils/pullToRefresh.ts`
 - **Pagination**: Control how many activities to display per page
 - **Activity Details**: View detailed information about selected activities
 - **Edit & Delete**: Modify or remove activities as needed
