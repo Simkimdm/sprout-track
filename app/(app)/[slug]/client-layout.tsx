@@ -186,13 +186,13 @@ function AppContent({ children }: { children: React.ReactNode }) {
   };
 
   // Pull-to-refresh on the whole page: a downward drag while the main content
-  // is scrolled to the top reloads the page (same gesture as the log-entry
-  // timeline, which reuses this hook with its own onRefresh).
+  // is scrolled to the top reloads the page. On log-entry the timeline has its
+  // own pull-to-refresh (refreshCurrentDay), so the reload is skipped there.
   const handlePullReload = useCallback(() => {
     window.location.reload();
   }, []);
   const { pullDistance, isRefreshing: isPullRefreshing } = usePullToRefresh({
-    onRefresh: handlePullReload,
+    onRefresh: pathname?.includes('/log-entry') ? undefined : handlePullReload,
     scrollContainerRef: mainContentRef,
   });
 
