@@ -192,10 +192,18 @@ export function useActivityCache() {
       }
 
       const centerKey = toDateKey(centerDate);
-      const allActivities: ActivityType[] = [];
+      // Keep the raw API window as allActivities (bucketByDate double-buckets
+      // overnight entries into start and end day) and append only pending
+      // offline creates that the server response cannot contain yet.
+      const seenIds = new Set(activities.map((a) => a.id));
+      const allActivities = [...activities];
       for (const key of dateKeys) {
-        const bucket = buckets.get(key);
-        if (bucket) allActivities.push(...bucket);
+        for (const item of buckets.get(key) || []) {
+          if (!seenIds.has(item.id)) {
+            seenIds.add(item.id);
+            allActivities.push(item);
+          }
+        }
       }
       return {
         activities: cache.current.get(centerKey)?.activities || [],
