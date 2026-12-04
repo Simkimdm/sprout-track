@@ -471,6 +471,20 @@ async function cacheFirst(request, cacheName) {
   }
 }
 
+// Pages: cache even when the response is marked no-store (Next.js marks
+// dynamic pages no-store). The pages cache is only read when the network
+// fails — network-first keeps online loads fresh — and CLEAR_CACHES wipes
+// it on logout, so nothing survives across users on shared devices.
+async function putPageInCache(request, response) {
+  try {
+    if (!response || response.status !== 200 || response.type !== 'basic') return;
+    const cache = await caches.open(pagesCacheName());
+    await cache.put(request, response.clone());
+  } catch (error) {
+    console.warn('SW page cache put failed:', error);
+  }
+}
+
 // Pages: network first so online users always get fresh HTML; fall back to the
 // cached page, then to the precached offline page.
 async function networkFirstNavigation(request) {
@@ -478,7 +492,7 @@ async function networkFirstNavigation(request) {
   const cache = await caches.open(pagesCacheName());
   try {
     const response = await fetch(request);
-    await putInCache(pagesCacheName(), request, response);
+    await putPageInCache(request, response);
     return response;
   } catch (error) {
     const cached = await cache.match(request);

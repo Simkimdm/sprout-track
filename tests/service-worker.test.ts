@@ -265,6 +265,22 @@ describe('service worker (public/sw.js)', () => {
     expect(await offline!.text()).toBe('<html>home</html>');
   });
 
+  it('caches navigation HTML even when marked no-store, so an offline reload still gets the page', async () => {
+    const url = `${ORIGIN}/my-family/log-entry`;
+    h.fetchMock.mockResolvedValueOnce(
+      makeResponse('<html>app</html>', {
+        headers: { 'Content-Type': 'text/html', 'Cache-Control': 'private, no-cache, no-store, max-age=0, must-revalidate' },
+      })
+    );
+    const online = await h.fireFetch(req(url, { mode: 'navigate' }));
+    expect(online!.status).toBe(200);
+    expect(h.store.get('st-v1-pages')!.has(url)).toBe(true);
+
+    h.fetchMock.mockRejectedValueOnce(new Error('offline'));
+    const offline = await h.fireFetch(req(url, { mode: 'navigate' }));
+    expect(await offline!.text()).toBe('<html>app</html>');
+  });
+
   it('falls back to the precached /offline page for uncached navigations while offline', async () => {
     h.fetchMock.mockImplementation(async () => makeResponse('<html>offline page</html>'));
     await h.fire('install', {});
