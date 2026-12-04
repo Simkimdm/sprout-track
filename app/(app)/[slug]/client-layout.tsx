@@ -26,12 +26,14 @@ import { DynamicTitle } from '@/src/components/ui/dynamic-title';
 import { AccountButton } from '@/src/components/ui/account-button';
 import AccountManager from '@/src/components/account-manager';
 import dynamic from 'next/dynamic';
-import { Loader2 } from 'lucide-react';
+import { Loader2, RefreshCw } from 'lucide-react';
 import AccountExpirationBanner from '@/src/components/ui/account-expiration-banner';
 import NotificationSplashModal from '@/src/components/modals/NotificationSplashModal';
 import { PwaServiceWorker } from '@/src/components/PwaServiceWorker';
 import { OfflineIndicator } from '@/src/components/OfflineIndicator';
 import QuickActionListener from '@/src/components/QuickActionListener';
+import { usePullToRefresh } from '@/src/hooks/usePullToRefresh';
+import { PULL_THRESHOLD } from '@/src/utils/pullToRefresh';
 import { checkPushSupport, checkSubscriptionStatus, clearServiceWorkerCaches } from '@/src/lib/notifications/client';
 import { cacheDefaultBottleUnit } from '@/src/utils/defaultBottleUnit';
 import {
@@ -113,6 +115,7 @@ function AppContent({ children }: { children: React.ReactNode }) {
   const [paymentAccountStatus, setPaymentAccountStatus] = useState<any>(null);
   const familySlug = params?.slug as string;
   const isRefreshingRef = useRef(false);
+  const mainContentRef = useRef<HTMLElement | null>(null);
   const selectedBabyRef = useRef(selectedBaby);
   useEffect(() => { selectedBabyRef.current = selectedBaby; }, [selectedBaby]);
 
@@ -181,6 +184,17 @@ function AppContent({ children }: { children: React.ReactNode }) {
       return `${ageInYears} ${ageInYears === 1 ? t('year') : t('years')}`;
     }
   };
+
+  // Pull-to-refresh on the whole page: a downward drag while the main content
+  // is scrolled to the top reloads the page (same gesture as the log-entry
+  // timeline, which reuses this hook with its own onRefresh).
+  const handlePullReload = useCallback(() => {
+    window.location.reload();
+  }, []);
+  const { pullDistance, isRefreshing: isPullRefreshing } = usePullToRefresh({
+    onRefresh: handlePullReload,
+    scrollContainerRef: mainContentRef,
+  });
 
   const fetchData = async () => {
     try {
@@ -934,7 +948,27 @@ function AppContent({ children }: { children: React.ReactNode }) {
             {/* Account Expiration Banner - shows for both account users and caretakers */}
             <AccountExpirationBanner isAccountAuth={isAccountAuth} />
             
-            <main id="main-content" className="flex-1 min-h-0 min-w-0 overflow-y-auto relative z-0">
+            <main id="main-content" ref={mainContentRef} className="flex-1 min-h-0 min-w-0 overflow-y-auto relative z-0">
+              {(pullDistance > 0 || isPullRefreshing) && (
+                <div
+                  className="pull-refresh-indicator sticky top-0 z-40 flex items-center justify-center gap-2 bg-white border-b border-slate-200"
+                  style={{ height: isPullRefreshing ? 40 : pullDistance }}
+                  role="status"
+                  aria-live="polite"
+                >
+                  <RefreshCw
+                    className={`h-4 w-4 text-gray-500 ${isPullRefreshing ? 'animate-spin' : ''} ${pullDistance >= PULL_THRESHOLD && !isPullRefreshing ? 'rotate-180' : ''} transition-transform`}
+                    aria-hidden="true"
+                  />
+                  <span className="text-xs text-gray-500">
+                    {isPullRefreshing
+                      ? t('Refreshing...')
+                      : pullDistance >= PULL_THRESHOLD
+                        ? t('Release to refresh')
+                        : t('Pull to refresh')}
+                  </span>
+                </div>
+              )}
               {children}
             </main>
           </div>

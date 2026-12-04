@@ -250,3 +250,13 @@ html.dark .slug-page-content {
   }
 
 }
+
+/* Pull-to-refresh indicator (app-wide, client-layout) */
+html.dark .pull-refresh-indicator {
+  background-color: rgb(31 41 55); /* gray-800 */
+  border-color: #374151; /* gray-700 */
+}
+
+html.dark .pull-refresh-indicator span {
+  color: #9ca3af; /* gray-400 */
+}
