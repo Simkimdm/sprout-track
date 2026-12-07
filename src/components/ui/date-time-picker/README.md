@@ -58,7 +58,7 @@ Main component for selecting both date and time with a user-friendly interface.
 - Displays two buttons side by side, one for date and one for time
 - Each button shows an icon and the currently selected value
 - Clicking the date button opens a calendar popover
-- Clicking the time button opens a time picker popover
+- Clicking the time button opens a time picker popover showing the clock wheel only — it does not auto-focus the hour input, so no on-screen numeric keyboard pops up by default (tap the hour/minute header deliberately to type)
 - Selecting a date automatically closes the calendar popover
 - Time picker popover closes when clicking outside
 - Both popovers have fixed dimensions for consistent UI

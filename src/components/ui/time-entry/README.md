@@ -77,7 +77,7 @@ The component handles:
 
 ## Accessibility
 
-- The hour and minute values in the header are text inputs exposed as `role="spinbutton"` with `aria-valuemin`/`aria-valuemax`/`aria-valuenow` and localized `aria-label`s (`Hours`/`Minutes`). They support typing digits (clamped to the valid range), Arrow Up/Down to step with wrapping at the bounds, and Home/End to jump to the bounds. Focusing an input also switches the dial's mode, matching the old click behavior.
+- The hour and minute values in the header are text inputs exposed as `role="spinbutton"` with `aria-valuemin`/`aria-valuemax`/`aria-valuenow` and localized `aria-label`s (`Hours`/`Minutes`). They support typing digits (clamped to the valid range), Arrow Up/Down to step with wrapping at the bounds, and Home/End to jump to the bounds. Focusing an input also switches the dial's mode, matching the old click behavior. Once a typed hour is complete (two digits, or a single digit that cannot start a valid hour), focus automatically advances to the minute input, so typing `1411` yields `14:11`. The component itself never auto-focuses an input; the keypad only opens when the user deliberately taps the hour/minute field.
 - The AM/PM toggles are native `<button type="button">` elements with `aria-pressed`.
 - The analog clock face is `aria-hidden` — it remains fully pointer/touch interactive, while the header spinbuttons are the non-visual (screen reader / keyboard) path for setting the time.
 

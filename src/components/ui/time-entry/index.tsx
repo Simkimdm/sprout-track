@@ -6,6 +6,7 @@ import { TimeEntryProps } from './time-entry.types';
 import { timeEntryStyles as styles } from './time-entry.styles';
 import { useLocalization } from '@/src/context/localization';
 import { useTimezone } from '@/app/context/timezone';
+import { extractDigits, clampDigits, isHourEntryComplete } from '@/src/utils/timeEntryInput';
 
 import './time-entry.css';
 
@@ -65,6 +66,9 @@ export function TimeEntry({
   // select-all that keyboard focus performs, so pointer users see no highlight flash
   const hourFocusFromPointerRef = useRef(false);
   const minuteFocusFromPointerRef = useRef(false);
+  // Target for the automatic hour -> minute focus advance after a completed
+  // typed hour, so entering e.g. "1411" lands on 14:11
+  const minuteInputRef = useRef<HTMLInputElement>(null);
   const clockFaceRef = useRef<HTMLDivElement>(null);
   const handRef = useRef<HTMLDivElement>(null);
   const accumulatedAngleRef = useRef<number | null>(null);
@@ -404,26 +408,32 @@ export function TimeEntry({
    // so display, state, and aria-valuenow never diverge (a briefly cleared
    // field stays empty and commits nothing until a digit is typed or blur).
    const setTypedHours = (raw: string) => {
-     const digits = raw.replace(/\D/g, '').slice(0, 2);
-     if (digits === '') {
+     const digits = extractDigits(raw, 2);
+     const clamped = clampDigits(digits, hourMin, hourMax);
+     if (clamped === null) {
        setHourInput('');
        return;
      }
-     const clamped = Math.min(Math.max(parseInt(digits, 10), hourMin), hourMax);
      setHourInput(clamped.toString());
      setState(prev => ({ ...prev, hours: clamped }));
      commitTime(clamped, state.minutes, state.isPM);
+     // Once the typed hour is complete, move focus to the minute input so a
+     // continuous entry like "1411" becomes 14:11
+     if (isHourEntryComplete(digits, hourMin, hourMax)) {
+       minuteInputRef.current?.focus();
+       minuteInputRef.current?.select();
+     }
    };
 
    // Set an exact minute typed into the input, clamped to the valid range.
    // Displayed text is normalized to the committed value (see setTypedHours).
    const setTypedMinutes = (raw: string) => {
-     const digits = raw.replace(/\D/g, '').slice(0, 2);
-     if (digits === '') {
+     const digits = extractDigits(raw, 2);
+     const clamped = clampDigits(digits, 0, 59);
+     if (clamped === null) {
        setMinuteInput('');
        return;
      }
-     const clamped = Math.min(Math.max(parseInt(digits, 10), 0), 59);
      setMinuteInput(clamped.toString());
      setState(prev => ({ ...prev, minutes: clamped }));
      commitTime(state.hours, clamped, state.isPM);
@@ -716,6 +726,7 @@ export function TimeEntry({
           :
           {/* Minute spinbutton (keyboard-accessible fallback for the dial) */}
           <input
+            ref={minuteInputRef}
             type="text"
             inputMode="numeric"
             role="spinbutton"
