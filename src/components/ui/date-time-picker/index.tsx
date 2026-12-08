@@ -185,6 +185,9 @@ export function DateTimePicker({
           className={cn(dateTimePickerPopoverContentStyles, "date-time-picker-popover")}
           align="start"
           sideOffset={4}
+          // Open on the clock wheel only: without this, Radix focuses the hour
+          // input on open, which pops the mobile numeric keyboard over the dial
+          onOpenAutoFocus={(e) => e.preventDefault()}
         >
           <div className={dateTimePickerTimeContainerStyles}>
             <TimeEntry
