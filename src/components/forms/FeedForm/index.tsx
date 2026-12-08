@@ -125,6 +125,9 @@ export default function FeedForm({
   const [editingField, setEditingField] = useState<string | null>(null);
   const [editingValue, setEditingValue] = useState('');
   const [manualEntry, setManualEntry] = useState(false);
+  // Per-side flag: once the user edits a session duration input, the live-sync
+  // effect must keep the manual value instead of overwriting it with the timer.
+  const manualDurationEditRef = useRef<{ left: boolean; right: boolean }>({ left: false, right: false });
   /** Last BREAST feed side for "Last used" indicator (#252). */
   const [lastBreastSide, setLastBreastSide] = useState<BreastSide | ''>('');
 
@@ -197,15 +200,19 @@ export default function FeedForm({
     ? activeFeedData.rightDuration + (activeFeedData.activeSide === 'RIGHT' && !activeFeedData.isPaused ? liveElapsed : 0)
     : formData.rightDuration;
 
-  // Sync live durations to formData for submission
+  // Sync live durations to formData for submission (manually edited sides are kept)
   useEffect(() => {
     if (isFeeding && activeFeedData) {
-      setFormData(prev => ({
-        ...prev,
-        leftDuration: liveLeftDuration,
-        rightDuration: liveRightDuration,
-        feedDuration: liveLeftDuration + liveRightDuration,
-      }));
+      setFormData(prev => {
+        const leftDuration = manualDurationEditRef.current.left ? prev.leftDuration : liveLeftDuration;
+        const rightDuration = manualDurationEditRef.current.right ? prev.rightDuration : liveRightDuration;
+        return {
+          ...prev,
+          leftDuration,
+          rightDuration,
+          feedDuration: leftDuration + rightDuration,
+        };
+      });
     }
   }, [liveLeftDuration, liveRightDuration, isFeeding, activeFeedData]);
 
@@ -358,6 +365,7 @@ export default function FeedForm({
       fetchDefaultSettings();
       // Start each open with an untouched picker (default = start at "now").
       setDateTimeTouched(false);
+      manualDurationEditRef.current = { left: false, right: false };
 
       if (activity) {
       // Editing mode - populate with activity data
@@ -1148,6 +1156,7 @@ export default function FeedForm({
                             className="w-12 text-center px-1 session-duration-input"
                             value={editingField === 'leftMin' ? editingValue : Math.floor(formData.leftDuration / 60).toString().padStart(2, '0')}
                             onFocus={() => {
+                              manualDurationEditRef.current.left = true;
                               setEditingField('leftMin');
                               setEditingValue('');
                             }}
@@ -1168,6 +1177,7 @@ export default function FeedForm({
                             className="w-12 text-center px-1 session-duration-input"
                             value={editingField === 'leftSec' ? editingValue : (formData.leftDuration % 60).toString().padStart(2, '0')}
                             onFocus={() => {
+                              manualDurationEditRef.current.left = true;
                               setEditingField('leftSec');
                               setEditingValue('');
                             }}
@@ -1199,6 +1209,7 @@ export default function FeedForm({
                             className="w-12 text-center px-1 session-duration-input"
                             value={editingField === 'rightMin' ? editingValue : Math.floor(formData.rightDuration / 60).toString().padStart(2, '0')}
                             onFocus={() => {
+                              manualDurationEditRef.current.right = true;
                               setEditingField('rightMin');
                               setEditingValue('');
                             }}
@@ -1219,6 +1230,7 @@ export default function FeedForm({
                             className="w-12 text-center px-1 session-duration-input"
                             value={editingField === 'rightSec' ? editingValue : (formData.rightDuration % 60).toString().padStart(2, '0')}
                             onFocus={() => {
+                              manualDurationEditRef.current.right = true;
                               setEditingField('rightSec');
                               setEditingValue('');
                             }}
