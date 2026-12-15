@@ -311,6 +311,7 @@ const ManageMedicinesTab: React.FC<ManageMedicinesTabProps> = ({ refreshData }) 
           units={units}
           contacts={contacts}
           onSave={handleSaveMedicine}
+          existingNames={medicines.map((m) => m.name)}
         />
       )}
     </div>

@@ -1,5 +1,5 @@
 /**
- * Top 50 most common childhood vaccines
+ * Common childhood vaccines (routine, travel, and combination)
  * Names are kept in English as they are medical/scientific terms
  */
 export const CHILDHOOD_VACCINES = [
@@ -47,6 +47,7 @@ export const CHILDHOOD_VACCINES = [
   'MenACWY (Menveo)',
   'MenB (Bexsero)',
   'MenB (Trumenba)',
+  'MenABCWY (Penbraya)',
 
   // HPV
   'HPV (Gardasil 9)',
@@ -64,6 +65,8 @@ export const CHILDHOOD_VACCINES = [
   'Pediarix (DTaP/IPV/HepB)',
   'Pentacel (DTaP/IPV/Hib)',
   'Vaxelis (DTaP/IPV/Hib/HepB)',
+  'Hexyon (DTaP/IPV/Hib/HepB)',
+  'Infanrix hexa (DTaP/IPV/Hib/HepB)',
   'Kinrix (DTaP/IPV)',
   'Quadracel (DTaP/IPV)',
 
@@ -72,6 +75,9 @@ export const CHILDHOOD_VACCINES = [
 
   // Rabies
   'Rabies',
+
+  // Tick-borne encephalitis (TBE/FSME)
+  'TBE (FSME-Immun / Ticovac)',
 
   // Japanese Encephalitis
   'Japanese Encephalitis (Ixiaro)',

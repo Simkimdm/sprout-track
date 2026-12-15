@@ -7,6 +7,7 @@ A comprehensive form component for managing and administering medicines in the B
 - **Active Doses Tab**: View active medicine doses with countdown timers for next safe dose
 - **Give Medicine Tab**: Record medicine administration with dose amount and time
 - **Manage Medicines Tab**: Add, edit, and manage medicines and their properties
+- **Name suggestions**: The medicine/supplement name input offers autocomplete suggestions from a static list of common names (`src/constants/medicines.ts`, names only — no dosages) combined with names already used by the family, via a native `<datalist>`
 - **Contact association**: Link medicines with healthcare provider contacts
 - **Responsive design**: Works on mobile and desktop devices
 
