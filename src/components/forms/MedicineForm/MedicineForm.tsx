@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState, useEffect, useId } from 'react';
+import React, { useState, useEffect, useId, useMemo } from 'react';
 import { medicineFormStyles as styles } from './medicine-form.styles';
 import { MedicineFormData } from './medicine-form.types';
+import { COMMON_MEDICINES, COMMON_SUPPLEMENTS, buildNameSuggestions } from '@/src/constants/medicines';
 import { PillBottle, Loader2, AlertCircle, Clock, FileText } from 'lucide-react';
 import { FormPage, FormPageContent, FormPageFooter } from '@/src/components/ui/form-page';
 import { Input } from '@/src/components/ui/input';
@@ -30,6 +31,7 @@ interface MedicineFormProps {
   contacts: {id: string, name: string, role: string}[];
   onSave: (formData: MedicineFormData) => Promise<void>;
   isSupplement?: boolean;
+  existingNames?: string[];
 }
 
 /**
@@ -46,11 +48,19 @@ const MedicineForm: React.FC<MedicineFormProps> = ({
   contacts,
   onSave,
   isSupplement = false,
+  existingNames = [],
 }) => {
 
   const { t } = useLocalization();
   const { unitName, unitSymbol } = useUnit();
   const errorId = useId();
+  const suggestionsId = useId();
+
+  // Autocomplete suggestions: common names plus names already used by the family
+  const nameSuggestions = useMemo(
+    () => buildNameSuggestions(isSupplement ? COMMON_SUPPLEMENTS : COMMON_MEDICINES, existingNames),
+    [isSupplement, existingNames],
+  );
   const [isLoading, setIsLoading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   
@@ -479,9 +489,15 @@ const MedicineForm: React.FC<MedicineFormProps> = ({
                   onChange={handleChange}
                   className="w-full pl-9"
                   placeholder={isSupplement ? t("Enter supplement name") : t("Enter medicine name")}
+                  list={suggestionsId}
                   aria-invalid={errors.name ? true : undefined}
                   aria-describedby={errors.name ? `${errorId}-name` : undefined}
                 />
+                <datalist id={suggestionsId}>
+                  {nameSuggestions.map((suggestion) => (
+                    <option key={suggestion} value={suggestion} />
+                  ))}
+                </datalist>
                 <PillBottle className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" aria-hidden="true" />
               </div>
               {errors.name && (

@@ -286,6 +286,7 @@ const ManageSupplementsTab: React.FC<ManageSupplementsTabProps> = ({ refreshData
           contacts={contacts}
           onSave={handleSaveSupplement}
           isSupplement={true}
+          existingNames={supplements.map((s) => s.name)}
         />
       )}
     </div>
