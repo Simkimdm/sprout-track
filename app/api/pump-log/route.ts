@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import prisma from '../db';
 import { ApiResponse, PumpLogCreate, PumpLogResponse } from '../types';
 import { withAuthContext, AuthResult } from '../utils/auth';
-import { toUTC, formatForResponse, calculateDurationMinutes } from '../utils/timezone';
+import { toUTC, formatForResponse } from '../utils/timezone';
+import { resolveInterval, resolveIntervalPatch } from '../utils/interval';
 import { checkWritePermission } from '../utils/writeProtection';
 import { notifyActivityCreated } from '@/src/lib/notifications/activityHook';
 import {
@@ -36,15 +37,15 @@ async function handlePost(req: NextRequest, authContext: AuthResult) {
       return NextResponse.json<ApiResponse<null>>({ success: false, error: 'Baby not found in this family.' }, { status: 404 });
     }
     
-    // Convert times to UTC for storage
-    const startTimeUTC = toUTC(body.startTime);
-    const endTimeUTC = body.endTime ? toUTC(body.endTime) : undefined;
-    
-    // Calculate duration if not provided but start and end times are available
-    let duration = body.duration;
-    if (!duration && startTimeUTC && endTimeUTC) {
-      duration = calculateDurationMinutes(startTimeUTC, endTimeUTC);
-    }
+    // Unified interval rule: explicit duration (minutes) wins and derives endTime, else endTime derives duration
+    const interval = resolveInterval({
+      startTime: toUTC(body.startTime),
+      endTime: body.endTime ? toUTC(body.endTime) : null,
+      duration: body.duration ?? null,
+    });
+    const startTimeUTC = interval.startTime;
+    const endTimeUTC = interval.endTime;
+    const duration = interval.duration;
     
     // Calculate total amount if not provided but left and right amounts are
     let totalAmount = body.totalAmount;
@@ -205,29 +206,23 @@ async function handlePut(req: NextRequest, authContext: AuthResult) {
       body.unitAbbr = normalizedUnit;
     }
 
-    // Process date fields and prepare data for update
-    const data: any = {};
-    
-    if (body.startTime) {
-      data.startTime = toUTC(body.startTime);
-    }
-    
-    if (body.endTime) {
-      data.endTime = toUTC(body.endTime);
-    }
-    
-    // Calculate duration if not provided but start and end times are available
-    if (body.duration !== undefined) {
-      data.duration = body.duration;
-    } else if ((body.startTime || existingPumpLog.startTime) && 
-              (body.endTime || existingPumpLog.endTime)) {
-      const start = body.startTime ? toUTC(body.startTime) : existingPumpLog.startTime;
-      const end = body.endTime ? toUTC(body.endTime) : existingPumpLog.endTime;
-      if (start && end) {
-        data.duration = calculateDurationMinutes(start, end);
-      }
-    }
-    
+    // Process date fields and prepare data for update; re-derive start/end/duration
+    // with the unified interval rule so they stay consistent (endTime: null clears the interval)
+    const data: any = {
+      ...resolveIntervalPatch(
+        {
+          startTime: existingPumpLog.startTime,
+          endTime: existingPumpLog.endTime,
+          duration: existingPumpLog.duration,
+        },
+        {
+          startTime: body.startTime ? toUTC(body.startTime) : undefined,
+          endTime: body.endTime !== undefined ? (body.endTime ? toUTC(body.endTime) : null) : undefined,
+          duration: body.duration !== undefined ? body.duration : undefined,
+        },
+      ),
+    };
+
     // Calculate total amount if left or right amounts are updated
     if (body.totalAmount !== undefined) {
       data.totalAmount = body.totalAmount;
@@ -250,7 +245,7 @@ async function handlePut(req: NextRequest, authContext: AuthResult) {
       data.pumpAction = body.pumpAction;
     }
 
-    const finalStartTime = body.startTime ? toUTC(body.startTime) : existingPumpLog.startTime;
+    const finalStartTime = data.startTime ?? existingPumpLog.startTime;
     const finalTotalAmount = body.totalAmount !== undefined
       ? body.totalAmount
       : (body.leftAmount !== undefined || body.rightAmount !== undefined)

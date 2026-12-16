@@ -4,6 +4,7 @@ import { ApiResponse, PlayLogCreate, PlayLogResponse } from '../types';
 import { PlayType } from '@prisma/client';
 import { withAuthContext, AuthResult } from '../utils/auth';
 import { toUTC, formatForResponse } from '../utils/timezone';
+import { resolveInterval, resolveIntervalPatch } from '../utils/interval';
 import { checkWritePermission } from '../utils/writeProtection';
 import { notifyActivityCreated } from '@/src/lib/notifications/activityHook';
 
@@ -35,19 +36,18 @@ async function handlePost(req: NextRequest, authContext: AuthResult) {
       );
     }
 
-    const startTimeUTC = toUTC(body.startTime);
-
-    // Calculate endTime from startTime + duration (duration is in minutes)
-    let endTimeUTC = null;
-    if (body.duration && body.duration > 0) {
-      endTimeUTC = new Date(startTimeUTC.getTime() + body.duration * 60 * 1000);
-    }
+    // Unified interval rule: explicit duration (minutes) wins and derives endTime, else endTime derives duration
+    const interval = resolveInterval({
+      startTime: toUTC(body.startTime),
+      endTime: body.endTime ? toUTC(body.endTime) : null,
+      duration: body.duration ?? null,
+    });
 
     const playLog = await prisma.playLog.create({
       data: {
-        startTime: startTimeUTC,
-        endTime: endTimeUTC,
-        duration: body.duration || null,
+        startTime: interval.startTime,
+        endTime: interval.endTime,
+        duration: interval.duration,
         type: body.type as PlayType,
         notes: body.notes || null,
         activities: body.activities || null,
@@ -119,18 +119,21 @@ async function handlePut(req: NextRequest, authContext: AuthResult) {
       );
     }
 
-    const data: any = {};
-    if (body.startTime) {
-      data.startTime = toUTC(body.startTime);
-    }
-    if (body.duration !== undefined) {
-      data.duration = body.duration;
-      // Recalculate endTime
-      const startTime = data.startTime || existingPlayLog.startTime;
-      if (body.duration && body.duration > 0) {
-        data.endTime = new Date(new Date(startTime).getTime() + body.duration * 60 * 1000);
-      }
-    }
+    const data: any = {
+      // Re-derive start/end/duration so they can never go stale (endTime: null clears the interval)
+      ...resolveIntervalPatch(
+        {
+          startTime: existingPlayLog.startTime,
+          endTime: existingPlayLog.endTime,
+          duration: existingPlayLog.duration,
+        },
+        {
+          startTime: body.startTime ? toUTC(body.startTime) : undefined,
+          endTime: body.endTime !== undefined ? (body.endTime ? toUTC(body.endTime) : null) : undefined,
+          duration: body.duration !== undefined ? body.duration : undefined,
+        },
+      ),
+    };
     if (body.type !== undefined) data.type = body.type as PlayType;
     if (body.notes !== undefined) data.notes = body.notes || null;
     if (body.activities !== undefined) data.activities = body.activities || null;

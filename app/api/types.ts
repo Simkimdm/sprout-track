@@ -119,8 +119,8 @@ export type SleepLogResponse = Omit<SleepLog, 'startTime' | 'endTime' | 'created
 export interface SleepLogCreate {
   babyId: string;
   startTime: string;
-  endTime?: string;
-  duration?: number;
+  endTime?: string | null; // null clears the end (reopens the interval) on update
+  duration?: number | null; // minutes; explicit positive value wins and derives endTime
   type: SleepType;
   location?: string;
   quality?: SleepQuality;
@@ -304,7 +304,8 @@ export type PlayLogResponse = Omit<PlayLog, 'startTime' | 'endTime' | 'createdAt
 export interface PlayLogCreate {
   babyId: string;
   startTime: string;
-  duration?: number;
+  endTime?: string | null; // null clears the end on update; explicit duration wins over endTime
+  duration?: number | null; // minutes
   type: string;
   notes?: string;
   activities?: string;
@@ -322,8 +323,8 @@ export type PumpLogResponse = Omit<PumpLog, 'startTime' | 'endTime' | 'createdAt
 export interface PumpLogCreate {
   babyId: string;
   startTime: string;
-  endTime?: string;
-  duration?: number;
+  endTime?: string | null; // null clears the end on update; explicit duration wins over endTime
+  duration?: number | null; // minutes
   leftAmount?: number;
   rightAmount?: number;
   totalAmount?: number;
