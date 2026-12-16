@@ -121,6 +121,17 @@ async function handlePut(req: NextRequest, authContext: AuthResult) {
       return NextResponse.json<ApiResponse<null>>({ success: false, error: 'Invalid mood. Must be HAPPY, CALM, FUSSY, or CRYING.' }, { status: 400 });
     }
 
+    // If the caller is reassigning the log to another baby, that baby must belong
+    // to their family — never trust a client-sent babyId across families.
+    if (body.babyId !== undefined && body.babyId !== existingMoodLog.babyId) {
+      const targetBaby = await prisma.baby.findFirst({
+        where: { id: body.babyId, familyId: userFamilyId },
+      });
+      if (!targetBaby) {
+        return NextResponse.json<ApiResponse<null>>({ success: false, error: 'Baby not found in this family.' }, { status: 404 });
+      }
+    }
+
     const data = {
       ...pickFields(body, ['babyId', 'mood', 'intensity', 'duration']),
       ...(body.time ? { time: toUTC(body.time) } : {}),
