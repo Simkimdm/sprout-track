@@ -16,6 +16,7 @@
     "prisma:studio": "prisma studio",
     "prisma:studio:log": "prisma studio --config prisma/log.config.ts",
     "prisma:seed": "tsx prisma/seed.ts",
+    "migrate:intervals": "node scripts/normalize-interval-logs.js",
     "setup:vapid": "tsx scripts/setup-vapid-keys.ts",
     "notification:cron:setup": "tsx scripts/setup-notification-cron.ts",
     "notification:cron:run": "bash scripts/run-notification-cron.sh",
