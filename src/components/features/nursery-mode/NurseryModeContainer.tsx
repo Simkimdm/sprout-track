@@ -10,6 +10,9 @@ import { useFullscreen } from '@/src/hooks/useFullscreen';
 import { useNurserySettings } from '@/src/hooks/useNurserySettings';
 import { autoIconColor } from '@/src/utils/nursery/colorMath';
 import { TileEntry, formatTileLogs } from '@/src/utils/nursery/tileLog';
+import { diaperTypeFromEntry, sleepLocationFromEntry } from '@/src/utils/nursery/quickAction';
+import { stampsChanged, ActivityStamps } from '@/src/utils/nursery/pollStamps';
+import { createLongPress } from '@/src/utils/nursery/longPress';
 import { isWithinTileWindow } from '@/src/utils/nursery/activityFreshness';
 import { computeLatestStatus } from '@/src/utils/latestStatus';
 import { feedSessionGroupingToleranceMs } from '@/src/utils/feedSessionUtils';
@@ -75,6 +78,8 @@ export function NurseryModeContainer() {
   const lastSeenRef = useRef<Record<string, string>>({});
   const lastSeenDayRef = useRef<string>('');
   const fetchActivityRef = useRef<(() => void) | null>(null);
+  // Last stamps seen by the poller — null forces a full fetch on the next tick.
+  const stampsRef = useRef<ActivityStamps | null>(null);
 
   // Listen for orientation changes
   useLayoutEffect(() => {
@@ -145,7 +150,10 @@ export function NurseryModeContainer() {
     fetchBabies();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Poll for recent activity updates every 10 seconds
+  // Poll for recent activity updates every 10 seconds. Each tick first asks the
+  // cheap activity-stamps endpoint whether any log table changed and only then
+  // refetches the five full lists — an idle nursery costs one aggregate query
+  // per tick instead of five full list reads.
   const pollRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
@@ -154,6 +162,22 @@ export function NurseryModeContainer() {
     // A switched baby (or a newly enabled activity) must repopulate every tile,
     // so drop the dedup cache and let the immediate refetch rebuild the entries.
     lastSeenRef.current = {};
+    stampsRef.current = null;
+
+    const authHeaders = (): Record<string, string> => {
+      const authToken = localStorage.getItem('authToken');
+      return authToken ? { Authorization: `Bearer ${authToken}` } : {};
+    };
+
+    const fetchStamps = async (): Promise<ActivityStamps | null> => {
+      try {
+        const res = await fetch(`/api/nursery-mode/activity-stamps?babyId=${selectedBaby.id}`, { headers: authHeaders() });
+        const data = await res.json();
+        return data.success ? (data.data as ActivityStamps) : null;
+      } catch {
+        return null;
+      }
+    };
 
     const fetchRecentActivity = async () => {
       try {
@@ -313,7 +337,20 @@ export function NurseryModeContainer() {
 
     fetchActivityRef.current = fetchRecentActivity;
     fetchRecentActivity();
-    pollRef.current = setInterval(fetchRecentActivity, 10000);
+
+    const tick = async () => {
+      // Hidden tab (wake lock released): skip the round-trip; the next visible
+      // tick's stamp comparison picks up anything that changed meanwhile.
+      if (document.hidden) return;
+      const stamps = await fetchStamps();
+      // Day rollover can leave stamps untouched while "Today"/"Yesterday" tile
+      // prefixes must re-render — force a full fetch when the date moved.
+      const dayRolled = lastSeenDayRef.current !== new Date().toDateString();
+      if (stamps && !dayRolled && !stampsChanged(stampsRef.current, stamps)) return;
+      if (stamps) stampsRef.current = stamps;
+      await fetchRecentActivity();
+    };
+    pollRef.current = setInterval(tick, 10000);
 
     return () => {
       if (pollRef.current) clearInterval(pollRef.current);
@@ -356,6 +393,10 @@ export function NurseryModeContainer() {
     router.push(`/${slug}/log-entry`);
   }, [wakeLock, fullscreen, router, slug]);
 
+  // Exit requires a long press so a night-time fumble can't leave the kiosk view;
+  // keyboard activation (click with detail 0) still exits immediately.
+  const exitLongPress = useMemo(() => createLongPress(handleExit), [handleExit]);
+
   const handleSelectBaby = useCallback((id: string) => {
     const baby = babies.find(b => b.id === id);
     if (!baby) return;
@@ -366,7 +407,16 @@ export function NurseryModeContainer() {
   }, [babies, setSelectedBaby]);
 
   // Activity hooks — always called unconditionally (rules of hooks)
-  const hookArgs = { babyId: selectedBaby?.id ?? '', toUTCString, onLog: handleLog, onUndoable: setUndo, enableBreastMilkTracking, sleepLocations: settings.sleep.locations };
+  const hookArgs = {
+    babyId: selectedBaby?.id ?? '',
+    toUTCString,
+    onLog: handleLog,
+    onUndoable: setUndo,
+    enableBreastMilkTracking,
+    sleepLocations: settings.sleep.locations,
+    lastDiaperType: diaperTypeFromEntry(entries.diaper ?? null),
+    lastSleepLocation: sleepLocationFromEntry(entries.sleep ?? null),
+  };
   const feedView = useFeedActions(hookArgs);
   const pumpView = usePumpActions(hookArgs);
   const diaperView = useDiaperActions(hookArgs);
@@ -435,7 +485,22 @@ export function NurseryModeContainer() {
           )}
           <div style={{ display: 'flex', alignItems: 'center', gap: 'clamp(20px, 2.5vw, 40px)' }}>
             <button type="button" className="nursery-ghost" onClick={() => setSettingsOpen(true)}>{t('Settings')}</button>
-            <button type="button" className="nursery-ghost" onClick={handleExit}>{t('Exit')}</button>
+            <button
+              type="button"
+              className="nursery-ghost"
+              title={t('Hold to exit')}
+              onClick={(e) => {
+                if (exitLongPress.consumeClick()) return;
+                if (e.detail === 0) handleExit();
+              }}
+              onPointerDown={exitLongPress.onPointerDown}
+              onPointerUp={exitLongPress.onPointerUp}
+              onPointerLeave={exitLongPress.onPointerLeave}
+              onPointerCancel={exitLongPress.onPointerCancel}
+              onContextMenu={(e) => e.preventDefault()}
+            >
+              {t('Exit')}
+            </button>
           </div>
         </div>
 

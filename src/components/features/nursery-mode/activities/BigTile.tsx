@@ -1,8 +1,9 @@
 'use client';
 
-import { ReactElement, useState, CSSProperties } from 'react';
+import { ReactElement, useState, useMemo, CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocalization } from '@/src/context/localization';
+import { createLongPress } from '@/src/utils/nursery/longPress';
 import { Badge } from './Badge';
 import { Icon, IconName } from '../icons';
 import { ActivityView, TileLog } from './types';
@@ -33,6 +34,11 @@ export function BigTile({ view, log, iconColor, iconShape }: BigTileProps): Reac
   const [open, setOpen] = useState(false);
   const { buttons, statusText, active, amountPrompt, searchPrompt } = view;
 
+  // One-tap shortcut (e.g. repeat last diaper type): a plain tap fires it
+  // directly, holding the tile opens the full choice modal instead.
+  const quick = view.quickAction && !active && !view.question ? view.quickAction : undefined;
+  const longPress = useMemo(() => createLongPress(() => setOpen(true)), []);
+
   // With a search field, its row hosts the cancel action at the top of the modal
   // so backing out never requires scrolling to the bottom of a long picker list.
   const headerButtons = searchPrompt ? buttons.filter(b => b.cancel) : [];
@@ -48,6 +54,12 @@ export function BigTile({ view, log, iconColor, iconShape }: BigTileProps): Reac
   // no confirmation tap of its own — fire it immediately so the modal opens straight
   // into the real choice (location, amount, etc.) instead of showing a redundant step.
   const handleTileClick = () => {
+    // Swallow the click that follows a long-press (the modal is already open).
+    if (longPress.consumeClick()) return;
+    if (quick) {
+      quick.onClick();
+      return;
+    }
     if (buttons.length === 1 && buttons[0].keepOpen) {
       buttons[0].onClick();
     }
@@ -60,7 +72,17 @@ export function BigTile({ view, log, iconColor, iconShape }: BigTileProps): Reac
         className={`nursery-tile ${iconShape}${active ? ' active' : ''}${showQuickActions ? ' with-qa' : ''}`}
         style={{ '--active-glow': iconColor } as CSSProperties}
       >
-        <button type="button" className="tmain" onClick={handleTileClick}>
+        <button
+          type="button"
+          className="tmain"
+          onClick={handleTileClick}
+          onPointerDown={longPress.onPointerDown}
+          onPointerUp={longPress.onPointerUp}
+          onPointerLeave={longPress.onPointerLeave}
+          onPointerCancel={longPress.onPointerCancel}
+          onContextMenu={(e) => e.preventDefault()}
+          title={quick ? quick.label : undefined}
+        >
           <span className="tico">
             <Badge icon={view.icon} shape={iconShape} ifg={iconColor} size={82} pad={36} />
           </span>

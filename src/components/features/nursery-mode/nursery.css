@@ -93,7 +93,7 @@
    engages because nothing inside is ever height-constrained. */
 .nursery-fg { position: relative; z-index: 2; flex: 1; min-height: 0; display: flex; flex-direction: column; --fgpad: clamp(20px, 3.2vw, 48px); padding: calc(var(--fgpad) + env(safe-area-inset-top)) calc(var(--fgpad) + env(safe-area-inset-right)) var(--fgpad) calc(var(--fgpad) + env(safe-area-inset-left)); }
 .nursery-topbar { display: flex; justify-content: flex-end; align-items: center; gap: clamp(20px, 2.5vw, 40px); }
-.nursery-ghost { background: none; border: none; color: rgba(255,255,255,.62); font-size: clamp(15px, 1.35vw, 19px); letter-spacing: .01em; padding: 6px 2px; transition: color .15s; }
+.nursery-ghost { background: none; border: none; color: rgba(255,255,255,.62); font-size: clamp(15px, 1.35vw, 19px); letter-spacing: .01em; padding: 10px 14px; min-height: 44px; transition: color .15s; }
 .nursery-ghost:hover { color: #fff; }
 .nursery-center { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(18px, 3.4vh, 52px); width: 100%; min-height: 0; }
 /* The activity grid scrolls beneath the pinned clock/baby/date block when it can't fit,
