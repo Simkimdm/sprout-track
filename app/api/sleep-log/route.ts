@@ -3,7 +3,8 @@ import { SleepType } from '@prisma/client';
 import prisma from '../db';
 import { ApiResponse, SleepLogCreate, SleepLogResponse } from '../types';
 import { withAuthContext, AuthResult } from '../utils/auth';
-import { toUTC, formatForResponse, calculateDurationMinutes } from '../utils/timezone';
+import { toUTC, formatForResponse } from '../utils/timezone';
+import { resolveInterval, resolveIntervalPatch } from '../utils/interval';
 import { checkWritePermission } from '../utils/writeProtection';
 import { pickFields } from '../utils/pick-fields';
 import { notifyActivityCreated } from '@/src/lib/notifications/activityHook';
@@ -38,24 +39,24 @@ async function handlePost(req: NextRequest, authContext: AuthResult) {
       return NextResponse.json<ApiResponse<null>>({ success: false, error: 'Baby not found in this family.' }, { status: 404 });
     }
     
-    // Convert times to UTC for storage
-    const startTimeUTC = toUTC(body.startTime);
-    const endTimeUTC = body.endTime ? toUTC(body.endTime) : null;
+    // Resolve start/end/duration with the unified interval rule (duration in minutes wins, else end-start)
+    const interval = resolveInterval({
+      startTime: toUTC(body.startTime),
+      endTime: body.endTime ? toUTC(body.endTime) : null,
+      duration: body.duration ?? null,
+    });
 
     // Naps starting inside the baby's configured night window become night sleep
     const nightWindow = parseNightSleepWindow(baby.nightSleepWindow ?? null);
-    const sleepType = resolveSleepType(body.type, startTimeUTC, nightWindow) as SleepType;
-
-    // Calculate duration if both start and end times are present
-    const duration = endTimeUTC ? calculateDurationMinutes(startTimeUTC, endTimeUTC) : undefined;
+    const sleepType = resolveSleepType(body.type, interval.startTime, nightWindow) as SleepType;
 
     const sleepLog = await prisma.sleepLog.create({
       data: {
         ...pickFields(body, ['babyId', 'location', 'quality', 'notes']),
         type: sleepType,
-        startTime: startTimeUTC,
-        ...(endTimeUTC && { endTime: endTimeUTC }),
-        duration,
+        startTime: interval.startTime,
+        endTime: interval.endTime,
+        duration: interval.duration,
         caretakerId: caretakerId,
         familyId: userFamilyId,
       },
@@ -131,35 +132,39 @@ async function handlePut(req: NextRequest, authContext: AuthResult) {
       );
     }
 
-    // Convert times to UTC for storage
-    const startTimeUTC = body.startTime ? toUTC(body.startTime) : undefined;
-    const endTimeUTC = body.endTime ? toUTC(body.endTime) : undefined;
+    // Merge the time patch onto the existing interval so start/end/duration stay consistent
+    // (explicit endTime: null reopens the sleep, explicit duration wins and re-derives endTime)
+    const interval = resolveIntervalPatch(
+      {
+        startTime: existingSleepLog.startTime,
+        endTime: existingSleepLog.endTime,
+        duration: existingSleepLog.duration,
+      },
+      {
+        startTime: body.startTime ? toUTC(body.startTime) : undefined,
+        endTime: body.endTime !== undefined ? (body.endTime ? toUTC(body.endTime) : null) : undefined,
+        duration: body.duration !== undefined ? body.duration : undefined,
+      },
+    );
 
     // Re-evaluate the night sleep window when type or start time change
-    const effectiveStartTime = startTimeUTC || existingSleepLog.startTime;
+    const effectiveStartTime = interval.startTime ?? existingSleepLog.startTime;
     const effectiveType = body.type ?? existingSleepLog.type;
     const nightWindow = await getNightSleepWindow(existingSleepLog.babyId);
     const sleepType = resolveSleepType(effectiveType, effectiveStartTime, nightWindow) as SleepType;
-
-    // Calculate duration if end time is provided
-    const duration = endTimeUTC 
-      ? calculateDurationMinutes(startTimeUTC || existingSleepLog.startTime, endTimeUTC) 
-      : undefined;
 
     const sleepLog = await prisma.sleepLog.update({
       where: { id },
       data: {
         ...pickFields(body, ['location', 'quality', 'notes']),
         type: sleepType,
-        ...(startTimeUTC && { startTime: startTimeUTC }),
-        ...(endTimeUTC && { endTime: endTimeUTC }),
-        ...(duration !== undefined && { duration }),
+        ...interval,
       },
     });
 
     // Notify when baby wakes up (endTime set for the first time)
-    if (endTimeUTC && !existingSleepLog.endTime) {
-      notifyActivityCreated(sleepLog.babyId, 'wake', { accountId: authContext.accountId, caretakerId: authContext.caretakerId }, { duration }).catch(console.error);
+    if (interval.endTime && !existingSleepLog.endTime) {
+      notifyActivityCreated(sleepLog.babyId, 'wake', { accountId: authContext.accountId, caretakerId: authContext.caretakerId }, { duration: interval.duration }).catch(console.error);
     }
 
     // Format dates as ISO strings for response
