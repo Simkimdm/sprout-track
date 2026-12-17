@@ -1,4 +1,4 @@
-import { Baby as BabyIcon, Clock, History, RefreshCw, Timer } from 'lucide-react';
+import { Baby as BabyIcon, Clock, History, Timer } from 'lucide-react';
 import { Fragment, useRef, useMemo, useState, useEffect } from 'react';
 import { ActivityType, TimelineActivityListProps } from '../types';
 import { getActivityIcon, getActivityStyle, getActivityDescription, getActivityTime, formatWeightDisplay, feedQualityLabel, matchesFilterType } from '../utils';
@@ -15,8 +15,6 @@ import { getVisibleThumbnails } from '@/src/utils/photoUtils';
 import { TimelinePhotoInfo } from '@/app/api/types';
 import { getBadgeColorOption, getBadgeTextColor } from '@/src/constants/caretakerBadge';
 import { localizeSleepLocation } from '@/src/utils/sleepLocationUtils';
-import { usePullToRefresh } from '@/src/hooks/usePullToRefresh';
-import { PULL_THRESHOLD } from '@/src/utils/pullToRefresh';
 
 import '../timeline-activity-list.css';
 
@@ -80,7 +78,6 @@ const TimelineV2ActivityList = ({
   feedSessionGroupingMinutes,
   gapById,
   dividerGapById,
-  onRefresh,
 }: TimelineActivityListProps) => {
 
   const { t } = useLocalization();
@@ -96,11 +93,6 @@ const TimelineV2ActivityList = ({
   };
   
   const contentRef = useRef<HTMLDivElement>(null);
-
-  // Pull-to-refresh: a downward drag anywhere on the page (log list,
-  // header/navbar, filter bar) while the list is scrolled to the top;
-  // releasing past the threshold triggers onRefresh.
-  const { pullDistance, isRefreshing } = usePullToRefresh({ onRefresh, scrollContainerRef: contentRef });
 
   // Ticking clock so ongoing activities (e.g. sleep without endTime) show a live end time
   const [now, setNow] = useState(() => new Date());
@@ -795,27 +787,6 @@ const TimelineV2ActivityList = ({
         className="h-full overflow-y-auto relative bg-white timeline-activity-scroll-container"
         ref={contentRef}
       >
-        {/* Pull-to-refresh indicator */}
-        {onRefresh && (pullDistance > 0 || isRefreshing) && (
-          <div
-            className="timeline-pull-indicator"
-            style={{ height: isRefreshing ? 40 : pullDistance }}
-            role="status"
-            aria-live="polite"
-          >
-            <RefreshCw
-              className={`h-4 w-4 text-gray-500 ${isRefreshing ? 'animate-spin' : ''} ${pullDistance >= PULL_THRESHOLD && !isRefreshing ? 'rotate-180' : ''} transition-transform`}
-              aria-hidden="true"
-            />
-            <span className="text-xs text-gray-500">
-              {isRefreshing
-                ? t('Refreshing...')
-                : pullDistance >= PULL_THRESHOLD
-                  ? t('Release to refresh')
-                  : t('Pull to refresh')}
-            </span>
-          </div>
-        )}
         {/* Timeline View */}
         <div className="min-h-full bg-white relative timeline-activity-list px-5 pb-5">
           {/* Fade gradient at top - from white to transparent */}
