@@ -45,7 +45,11 @@ function isScrollable(el: ScrollableElementLike): boolean {
 }
 
 // Walks up from the touch target: the own list container is not "blocking"
-// (pulling there is the original gesture), any other scrollable ancestor is.
+// (pulling there is the original gesture), any other scrollable ancestor is —
+// but only while it is scrolled down. A scrollable ancestor sitting at its top
+// cannot be scrolled further up by the gesture, so a downward pull there is a
+// page-level pull-to-refresh (e.g. the log list, which is the real scroller on
+// the log-entry page while <main> itself does not scroll).
 export function hasBlockingScrollableAncestor(
   target: ScrollableElementLike | null,
   ownContainer: ScrollableElementLike | null,
@@ -53,7 +57,7 @@ export function hasBlockingScrollableAncestor(
   let el = target ? target.parentElement : null;
   while (el) {
     if (el === ownContainer) return false;
-    if (isScrollable(el)) return true;
+    if (isScrollable(el) && el.scrollTop > 0) return true;
     el = el.parentElement;
   }
   return false;

@@ -186,16 +186,13 @@ function AppContent({ children }: { children: React.ReactNode }) {
   };
 
   // Pull-to-refresh on the whole page: a downward drag while the main content
-  // is scrolled to the top reloads the page. Disabled on the log-entry page,
-  // where the timeline mounts its own pull-to-refresh (data refresh) — with both
-  // active, one gesture would fire window.location.reload() AND the timeline
-  // refresh at the same time.
+  // is scrolled to the top reloads the page. This is the only pull-to-refresh
+  // on the log-entry page as well — the timeline no longer mounts its own hook.
   const handlePullReload = useCallback(() => {
     window.location.reload();
   }, []);
-  const isLogEntryPage = pathname?.endsWith('/log-entry') ?? false;
   const { pullDistance, isRefreshing: isPullRefreshing } = usePullToRefresh({
-    onRefresh: isLogEntryPage ? undefined : handlePullReload,
+    onRefresh: handlePullReload,
     scrollContainerRef: mainContentRef,
   });
 

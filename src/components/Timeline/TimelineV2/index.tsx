@@ -676,7 +676,6 @@ const TimelineV2 = ({ babyId, refreshTrigger, initialDate, feedTimerTypes, feedT
             feedSessionGroupingMinutes={feedSessionGroupingMinutes}
             gapById={gapById}
             dividerGapById={dividerGapById}
-            onRefresh={refreshCurrentDay}
           />
         </div>
 

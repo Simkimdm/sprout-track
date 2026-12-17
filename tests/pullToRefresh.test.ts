@@ -97,17 +97,24 @@ describe('hasBlockingScrollableAncestor', () => {
     expect(hasBlockingScrollableAncestor(target, list)).toBe(false);
   });
 
-  it('returns true when a scrollable element sits between the target and the list', () => {
+  it('returns true when a scrollable element scrolled down sits between the target and the list', () => {
     const list = el({ scrollHeight: 500, clientHeight: 200 });
-    const scrollArea = link(el({ scrollHeight: 800, clientHeight: 300 }), list);
+    const scrollArea = link(el({ scrollHeight: 800, clientHeight: 300, scrollTop: 40 }), list);
     const target = link(el(), scrollArea);
     expect(hasBlockingScrollableAncestor(target, list)).toBe(true);
   });
 
-  it('returns true for scrollable overlays detached from the list subtree', () => {
+  it('returns false for a scrollable ancestor that is scrolled to its top (pull there is a page-level refresh)', () => {
+    const list = el({ scrollHeight: 500, clientHeight: 200 });
+    const scrollArea = link(el({ scrollHeight: 800, clientHeight: 300, scrollTop: 0 }), list);
+    const target = link(el(), scrollArea);
+    expect(hasBlockingScrollableAncestor(target, list)).toBe(false);
+  });
+
+  it('returns true for scrollable overlays detached from the list subtree when scrolled down', () => {
     const list = el({ scrollHeight: 500, clientHeight: 200 });
     const overlayRoot = el();
-    const scrollArea = link(el({ scrollHeight: 600, clientHeight: 200 }), overlayRoot);
+    const scrollArea = link(el({ scrollHeight: 600, clientHeight: 200, scrollTop: 10 }), overlayRoot);
     const target = link(el(), scrollArea);
     expect(hasBlockingScrollableAncestor(target, list)).toBe(true);
   });
