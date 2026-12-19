@@ -56,6 +56,13 @@ export interface ActivityView {
   buttons: ActionButton[];
   /** When true, buttons keep their intrinsic size and wrap to new rows instead of shrinking to fit one row (e.g. sleep's location picker, which can have many options). */
   buttonsWrap?: boolean;
+  /**
+   * One-tap shortcut for the tile (e.g. repeat the last diaper type, start sleep
+   * at the last location). BigTile fires it on a plain tap and opens the full
+   * choices on long-press; ActivityCard prepends it as the first action.
+   * Only meaningful while the activity is idle (not active, not asking a question).
+   */
+  quickAction?: ActionButton;
 }
 
 export interface UndoInfo {
@@ -89,6 +96,10 @@ export interface ActivityHookArgs {
   enableBreastMilkTracking?: boolean;
   /** Locations offered by useSleepActions' location picker; defaults to ['Crib', 'Contact']. */
   sleepLocations?: string[];
+  /** Last logged diaper type (WET/DIRTY/BOTH/DRY) — enables the diaper tile's one-tap repeat. */
+  lastDiaperType?: string | null;
+  /** Last used sleep location — enables the sleep tile's one-tap start at that location. */
+  lastSleepLocation?: string | null;
 }
 
 /** m:ss — replaces the FeedTile/PumpTile local formatDuration. */

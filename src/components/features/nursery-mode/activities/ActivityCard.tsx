@@ -54,7 +54,9 @@ export function ActivityCard({ view, log, iconColor, iconShape, dimmed = false }
   // With a search field, its row hosts the cancel action so backing out never
   // requires scrolling to the bottom of a long picker list.
   const headerButtons = searchPrompt ? buttons.filter(b => b.cancel) : [];
-  const listButtons = searchPrompt ? buttons.filter(b => !b.cancel) : buttons;
+  // The one-tap quick action (e.g. repeat last diaper type) leads the button row.
+  const quick = view.quickAction && !active && !question ? view.quickAction : undefined;
+  const listButtons = [...(quick ? [quick] : []), ...(searchPrompt ? buttons.filter(b => !b.cancel) : buttons)];
 
   return (
     <motion.div

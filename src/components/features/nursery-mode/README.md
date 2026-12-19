@@ -34,6 +34,16 @@ should render. It orchestrates:
   Toggled per block via `settings.timers`. See `TimerBlocks/README.md`.
 - **Undo**: instant logs (bottle feed, diaper change) surface an `UndoToast`
   that deletes the just-created record via the `UndoInfo.endpoint`.
+- **Polling**: every 10 s the container first polls the cheap
+  `GET /api/nursery-mode/activity-stamps?babyId=` (max `updatedAt` per log
+  table) and only refetches the five full log lists when a stamp moved
+  (`stampsChanged`, `src/utils/nursery/pollStamps.ts`), when the day rolled
+  over, or when the tab was hidden. After an own log write it refetches
+  immediately so tiles/timers update without waiting for the next tick.
+- **Exit**: the top-bar Exit button requires a long press
+  (`createLongPress`, `src/utils/nursery/longPress.ts`) so a night-time fumble
+  can't leave the kiosk view; keyboard activation (click with `detail === 0`)
+  still exits immediately.
 
 ## Settings model (v1)
 
@@ -133,6 +143,19 @@ Bottle, diaper, and food logs are undoable (`onUndoable` → `UndoInfo`); sleep/
 sessions are not (they're multi-step, so a mis-tap is cheap to correct by
 tapping again). `activities/types.ts` also holds `formatMMSS`/`formatHMMSS`
 duration formatters shared by the timer-driven activities.
+
+### Quick actions (one-tap repeats)
+
+An activity can expose `quickAction` on its `ActivityView` — derived from the
+latest polled tile entry (`diaperTypeFromEntry`/`sleepLocationFromEntry`,
+`src/utils/nursery/quickAction.ts`):
+
+- **Diaper**: repeat the last used type (WET/DIRTY/BOTH/DRY).
+- **Sleep**: start sleep at the last used location (while awake).
+
+In the tiles layout, `BigTile` fires the quick action on a plain tap and opens
+the full choice modal on long-press; in the cards layout, `ActivityCard`
+prepends it as the first action button.
 
 ## Drawer (`SettingsDrawer.tsx`, `drawer/`)
 

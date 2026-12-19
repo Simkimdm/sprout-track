@@ -14,7 +14,7 @@ type SleepPhase = 'awake' | 'selecting_location' | 'sleeping';
  * Sleep activity state machine — transplanted 1:1 from SleepTile.tsx.
  * POST start captures id; PUT ?id= endTime on wake; checks ongoing sleep on mount.
  */
-export function useSleepActions({ babyId, toUTCString, onLog, onUndoable, sleepLocations }: ActivityHookArgs): ActivityView {
+export function useSleepActions({ babyId, toUTCString, onLog, onUndoable, sleepLocations, lastSleepLocation }: ActivityHookArgs): ActivityView {
   const LOCATIONS = sleepLocations && sleepLocations.length > 0 ? sleepLocations : DEFAULT_LOCATIONS;
   const { t } = useLocalization();
   const [phase, setPhase] = useState<SleepPhase>('awake');
@@ -205,6 +205,10 @@ export function useSleepActions({ babyId, toUTCString, onLog, onUndoable, sleepL
     ];
   }
 
+  // One-tap start at the last used location while awake; the location picker
+  // stays one long-press away on the tile (BigTile) or via "Start Sleep".
+  const quickLocation = phase === 'awake' && lastSleepLocation ? lastSleepLocation : null;
+
   return {
     id: 'sleep',
     icon: 'moon',
@@ -214,5 +218,14 @@ export function useSleepActions({ babyId, toUTCString, onLog, onUndoable, sleepL
     question: phase === 'selecting_location',
     buttonsWrap: phase === 'selecting_location',
     buttons,
+    quickAction: quickLocation
+      ? {
+          key: 'lastLocation',
+          label: `${t('Start Sleep')} · ${localizeSleepLocation(quickLocation, t)}`,
+          onClick: () => startSleep(quickLocation),
+          disabled: submitting,
+          wide: true,
+        }
+      : undefined,
   };
 }
