@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useBaby } from '../../../context/baby';
 import { useLocalization } from '@/src/context/localization';
 import PhotoGallery from '@/src/components/PhotoGallery';
 import { fetchPhotosEnabled } from '@/src/utils/photoClientApi';
+import { useForegroundRefresh } from '@/src/utils/foreground-refresh';
 import { ImageOff } from 'lucide-react';
 
 function PhotosPage() {
@@ -12,9 +13,16 @@ function PhotosPage() {
   const { t } = useLocalization();
   const [photosEnabled, setPhotosEnabled] = useState<boolean | null>(null);
 
-  useEffect(() => {
+  const refreshPhotosEnabled = useCallback(() => {
     fetchPhotosEnabled().then(setPhotosEnabled);
   }, []);
+
+  useEffect(() => {
+    refreshPhotosEnabled();
+  }, [refreshPhotosEnabled]);
+
+  // Refetch when the app returns to the foreground
+  useForegroundRefresh(refreshPhotosEnabled);
 
   // Update unlock timer on any activity
   const updateUnlockTimer = () => {

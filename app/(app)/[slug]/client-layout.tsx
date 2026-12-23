@@ -53,6 +53,7 @@ import {
 } from '@/src/utils/native-relock';
 import { consumeInjectedSession } from '@/src/utils/native-session';
 import { isSessionUnlocked } from '@/src/utils/session-state';
+import { ForegroundRefreshDispatcher, useForegroundRefresh } from '@/src/utils/foreground-refresh';
 // Loading fallback is a component so it can use the localization hook
 const PaymentModalLoading = () => {
   const { t } = useLocalization();
@@ -347,6 +348,32 @@ function AppContent({ children }: { children: React.ReactNode }) {
       console.error('Error fetching data:', error);
     }
   };
+
+  // Refetch the layout data (babies, family name, settings, caretaker) whenever
+  // the app returns to the foreground — same auth guard as the mount effect.
+  useForegroundRefresh(() => {
+    const isRootSlugPage = pathname === `/${familySlug}` || pathname === `/${familySlug}/`;
+    const authToken = localStorage.getItem('authToken');
+    const unlockTime = localStorage.getItem('unlockTime');
+
+    let isAccountAuth = false;
+    let isSysAdmin = false;
+    if (authToken) {
+      try {
+        const payload = authToken.split('.')[1];
+        const decodedPayload = JSON.parse(atob(payload));
+        isAccountAuth = decodedPayload.isAccountAuth || false;
+        isSysAdmin = decodedPayload.isSysAdmin || false;
+      } catch {
+        // Ignore parsing errors
+      }
+    }
+
+    const isAuthenticated = authToken && (isAccountAuth || isSysAdmin || unlockTime);
+    if (!isRootSlugPage || isAuthenticated) {
+      void fetchData();
+    }
+  });
 
   // Update unlock timer on any activity
   const updateUnlockTimer = () => {
@@ -1147,6 +1174,7 @@ export default function AppLayout({
             <ThemeProvider>
               <ToastProvider>
                 <PwaServiceWorker />
+                <ForegroundRefreshDispatcher />
                 <OfflineIndicator />
                 <DynamicTitle />
                 <AppContent>{children}</AppContent>

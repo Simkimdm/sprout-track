@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useBaby } from '../../../context/baby';
 import { useTimezone } from '../../../context/timezone';
 import { useFamily } from '@/src/context/family';
@@ -11,6 +11,7 @@ import { NoBabySelected } from '@/src/components/ui/no-baby-selected';
 import { Baby as BabyIcon } from 'lucide-react';
 import { Settings } from '@/app/api/types';
 import { WeekStartSetting } from '@/src/utils/dateFormat';
+import { useForegroundRefresh } from '@/src/utils/foreground-refresh';
 
 function CalendarPage() {
   const { selectedBaby, accountStatus, isAccountAuth, isCheckingAccountStatus } = useBaby();
@@ -22,26 +23,31 @@ function CalendarPage() {
   const [settings, setSettings] = useState<Settings | null>(null);
 
   // Fetch settings for week start preference
-  useEffect(() => {
-    const fetchSettings = async () => {
-      try {
-        const authToken = localStorage.getItem('authToken');
-        const headers: HeadersInit = authToken ? {
-          'Authorization': `Bearer ${authToken}`
-        } : {};
+  const fetchSettings = useCallback(async () => {
+    try {
+      const authToken = localStorage.getItem('authToken');
+      const headers: HeadersInit = authToken ? {
+        'Authorization': `Bearer ${authToken}`
+      } : {};
 
-        const response = await fetch('/api/settings', { headers });
-        if (response.ok) {
-          const data = await response.json();
-          setSettings(data.data);
-        }
-      } catch (error) {
-        console.error('Error fetching settings:', error);
+      const response = await fetch('/api/settings', { headers });
+      if (response.ok) {
+        const data = await response.json();
+        setSettings(data.data);
       }
-    };
-
-    fetchSettings();
+    } catch (error) {
+      console.error('Error fetching settings:', error);
+    }
   }, []);
+
+  useEffect(() => {
+    void fetchSettings();
+  }, [fetchSettings]);
+
+  // Refetch when the app returns to the foreground
+  useForegroundRefresh(() => {
+    void fetchSettings();
+  });
 
   // Update unlock timer on any activity
   const updateUnlockTimer = () => {

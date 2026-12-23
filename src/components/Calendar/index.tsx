@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useForegroundRefresh } from '@/src/utils/foreground-refresh';
 import { ChevronLeft, ChevronRight, Plus, ChevronUp, ChevronDown, Calendar as CalendarIcon } from 'lucide-react';
 import { Button } from '@/src/components/ui/button';
 import { Card } from '@/src/components/ui/card';
@@ -191,6 +192,11 @@ export function Calendar({
   React.useEffect(() => {
     fetchEventsRef.current = fetchEvents;
   }, [fetchEvents]);
+
+  // Refetch events when the app returns to the foreground
+  useForegroundRefresh(() => {
+    void fetchEventsRef.current();
+  });
 
   /**
    * Fetch events when the baby or month changes
