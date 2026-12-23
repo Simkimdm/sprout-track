@@ -34,13 +34,14 @@ async function main() {
     console.log(`Created default family: ${defaultFamily.name} (${defaultFamily.slug})`);
     
     // Create the system caretaker associated with the default family
+    const systemCaretakerPin = generateSecurityPin();
     const systemCaretaker = await prisma.caretaker.create({
       data: {
         loginId: '00',
         name: 'system',
         type: 'System Administrator',
         role: 'ADMIN',
-        securityPin: hashPin(generateSecurityPin()),
+        securityPin: hashPin(systemCaretakerPin),
         familyId: defaultFamilyId,
         inactive: false,
         deletedAt: null
@@ -48,6 +49,8 @@ async function main() {
     });
     
     console.log(`Created system caretaker with loginId: ${systemCaretaker.loginId}`);
+    console.log(`Initial system caretaker PIN (loginId 00): ${systemCaretakerPin}`);
+    console.log('NOTE: This PIN is shown only once in the log. Please change it after first login.');
   } else {
     // Get the first family's ID for settings
     const firstFamily = await prisma.family.findFirst();
@@ -59,11 +62,12 @@ async function main() {
   const settingsCount = await prisma.settings.count();
   if (settingsCount === 0) {
     console.log('Creating default settings with a random PIN');
+    const settingsPin = generateSecurityPin();
     await prisma.settings.create({
       data: {
         familyId: defaultFamilyId,
         familyName: "My Family",
-        securityPin: hashPin(generateSecurityPin()),
+        securityPin: hashPin(settingsPin),
         // authType will be auto-detected based on caretaker existence
         defaultBottleUnit: "OZ",
         defaultSolidsUnit: "TBSP",
@@ -74,6 +78,8 @@ async function main() {
         enableDebugTimezone: false
       }
     });
+    console.log(`Initial family settings PIN: ${settingsPin}`);
+    console.log('NOTE: This PIN is shown only once in the log. Please change it after first login.');
   } else {
     console.log('Default settings already exist');
   }
