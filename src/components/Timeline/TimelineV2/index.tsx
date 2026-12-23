@@ -22,6 +22,7 @@ import TimelineV2Heatmap from './TimelineV2Heatmap';
 import TimelineActivityDetails from '../TimelineActivityDetails';
 import { getActivityEndpoint, getActivityTime, matchesFilterType, startedOnOrAfter } from '../utils';
 import { parseFeedTimerTypes } from '@/src/utils/feedTimerConfig';
+import { useForegroundRefresh } from '@/src/utils/foreground-refresh';
 import { buildFeedGapMap, buildFeedGapPoints, buildGapMap, buildGapDividerMap, feedSessionGroupingToleranceMs, FeedGapInfo, FeedGapRow } from '@/src/utils/feedSessionUtils';
 import { FeedLogResponse, DiaperLogResponse, PumpLogResponse, BreastMilkAdjustmentResponse, PlayLogResponse, VaccineLogResponse, FoodLogResponse, PhotoResponse } from '@/app/api/types';
 import { fetchPhotos } from '@/src/utils/photoClientApi';
@@ -522,12 +523,6 @@ const TimelineV2 = ({ babyId, refreshTrigger, initialDate, feedTimerTypes, feedT
   useEffect(() => {
     if (!babyId) return;
 
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        refreshCurrentDay();
-      }
-    };
-
     const poll = setInterval(() => {
       const idleThreshold = 5 * 60 * 1000; // 5 minutes
       const activeRefreshRate = 30 * 1000; // 30 seconds
@@ -545,13 +540,20 @@ const TimelineV2 = ({ babyId, refreshTrigger, initialDate, feedTimerTypes, feedT
       wasIdle.current = isCurrentlyIdle;
     }, 10000);
 
-    window.addEventListener('visibilitychange', handleVisibilityChange);
-
     return () => {
       clearInterval(poll);
-      window.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [babyId, refreshCurrentDay]);
+
+  // Refetch the displayed day when the app returns to the foreground after a
+  // minimum background time (dispatched globally — see foreground-refresh.ts).
+  // Replaces the previous window-level visibilitychange listener so the
+  // refresh cannot duplicate with the log-entry page's own subscription.
+  useForegroundRefresh(() => {
+    if (!babyId) return;
+    void refreshCurrentDay();
+    void fetchBreastMilkBalance(babyId);
+  });
 
   const sortedActivities = useMemo(() => {
     // An entry belongs to the day it STARTED on: overnight entries (e.g. a sleep that

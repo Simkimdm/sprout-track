@@ -30,6 +30,7 @@ import { NoBabySelected } from '@/src/components/ui/no-baby-selected';
 import ActiveFeedBanner from '@/src/components/ActiveFeedBanner';
 import ActiveActivityBanner from '@/src/components/ActiveActivityBanner';
 import { fetchPhotosEnabled, fetchPhotos } from '@/src/utils/photoClientApi';
+import { useForegroundRefresh } from '@/src/utils/foreground-refresh';
 import { formatLocalDateTimeInput } from '@/src/utils/dateTimeInput';
 
 function HomeContent(): React.ReactElement {
@@ -274,25 +275,27 @@ function HomeContent(): React.ReactElement {
   useEffect(() => {
     if (!selectedBaby?.id) return;
 
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        checkFeedStatus(selectedBaby.id);
-        checkActivityStatus(selectedBaby.id);
-      }
-    };
-
     const poll = setInterval(() => {
       checkFeedStatus(selectedBaby.id);
       checkActivityStatus(selectedBaby.id);
     }, 30000); // Check every 30 seconds
 
-    window.addEventListener('visibilitychange', handleVisibilityChange);
-
     return () => {
       clearInterval(poll);
-      window.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [selectedBaby?.id, checkFeedStatus, checkActivityStatus]);
+
+  // Refetch this page's data when the app returns to the foreground after a
+  // minimum background time (dispatched globally — see foreground-refresh.ts).
+  // Timeline data is refreshed by TimelineV2's own subscription. This replaces
+  // the previous window-level visibilitychange listener so the refreshes
+  // cannot duplicate.
+  useForegroundRefresh(() => {
+    fetchPhotosEnabled().then(setPhotosEnabled);
+    if (!selectedBaby?.id) return;
+    void checkFeedStatus(selectedBaby.id);
+    void checkActivityStatus(selectedBaby.id);
+  });
 
   // Active breastfeed action handlers
   const handleFeedSwitch = async () => {

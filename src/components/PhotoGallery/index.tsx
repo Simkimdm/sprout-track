@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useForegroundRefresh } from '@/src/utils/foreground-refresh';
 import { Camera } from 'lucide-react';
 import { PhotoResponse } from '@/app/api/types';
 import { Button } from '@/src/components/ui/button';
@@ -92,6 +93,11 @@ export default function PhotoGallery({ babyId }: PhotoGalleryProps) {
     loadPhotos(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [babyId, state.view]);
+
+  // Refetch the current view when the app returns to the foreground
+  useForegroundRefresh(() => {
+    void loadPhotos(true);
+  });
 
   const galleryPhotos = useMemo<GalleryPhoto[]>(
     () => photos.map((p) => ({ ...p, activityTypes: p.links.map((l) => l.activityType) })),

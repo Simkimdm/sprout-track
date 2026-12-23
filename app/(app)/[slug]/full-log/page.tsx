@@ -7,6 +7,7 @@ import { useFamily } from '@/src/context/family';
 import { useLocalization } from '@/src/context/localization';
 import { useParams } from 'next/navigation';
 import FullLogTimeline from '@/src/components/FullLogTimeline';
+import { useForegroundRefresh } from '@/src/utils/foreground-refresh';
 import { NoBabySelected } from '@/src/components/ui/no-baby-selected';
 import { Baby as BabyIcon } from 'lucide-react';
 
@@ -68,6 +69,11 @@ function FullLogPage() {
   React.useEffect(() => {
     refreshActivities();
   }, [refreshActivities]);
+
+  // Refetch when the app returns to the foreground
+  useForegroundRefresh(() => {
+    void refreshActivities();
+  });
 
   const handleDateRangeChange = (newStartDate: Date, newEndDate: Date) => {
     setStartDate(newStartDate);

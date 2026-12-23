@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useForegroundRefresh } from '@/src/utils/foreground-refresh';
 import { BarChart3, TrendingUp, Activity, Grid3X3, CalendarIcon, Loader2, Baby as BabyIcon, Trophy, HeartPulse, FileText } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
 import { useBaby } from '@/app/context/baby';
@@ -44,28 +45,28 @@ const Reports: React.FC<ReportsProps> = ({ className }) => {
   const [settingsLoading, setSettingsLoading] = useState(true);
 
   // Fetch settings
-  useEffect(() => {
-    const fetchSettings = async () => {
-      try {
-        const authToken = localStorage.getItem('authToken');
-        const headers: HeadersInit = authToken ? {
-          'Authorization': `Bearer ${authToken}`
-        } : {};
+  const fetchSettings = useCallback(async () => {
+    try {
+      const authToken = localStorage.getItem('authToken');
+      const headers: HeadersInit = authToken ? {
+        'Authorization': `Bearer ${authToken}`
+      } : {};
 
-        const response = await fetch('/api/settings', { headers });
-        if (response.ok) {
-          const data = await response.json();
-          setSettings(data.data);
-        }
-      } catch (error) {
-        console.error('Error fetching settings:', error);
-      } finally {
-        setSettingsLoading(false);
+      const response = await fetch('/api/settings', { headers });
+      if (response.ok) {
+        const data = await response.json();
+        setSettings(data.data);
       }
-    };
-
-    fetchSettings();
+    } catch (error) {
+      console.error('Error fetching settings:', error);
+    } finally {
+      setSettingsLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void fetchSettings();
+  }, [fetchSettings]);
 
   // Tab state
   const [activeTab, setActiveTab] = useState<ReportTab>('stats');
@@ -89,63 +90,69 @@ const Reports: React.FC<ReportsProps> = ({ className }) => {
   const [error, setError] = useState<string | null>(null);
 
   // Fetch activities when baby or date range changes
-  useEffect(() => {
+  const fetchActivities = useCallback(async () => {
     if (!selectedBaby || !dateRange.from || !dateRange.to) {
       setActivities([]);
       return;
     }
 
-    const fetchActivities = async () => {
-      setIsLoading(true);
-      setError(null);
+    setIsLoading(true);
+    setError(null);
 
-      try {
-        const startDate = dateRange.from!.toISOString();
-        const endDate = dateRange.to!.toISOString();
+    try {
+      const startDate = dateRange.from!.toISOString();
+      const endDate = dateRange.to!.toISOString();
 
-        // Add timestamp to prevent caching
-        const timestamp = new Date().getTime();
+      // Add timestamp to prevent caching
+      const timestamp = new Date().getTime();
 
-        // extendSleepRange=true extends the sleep query back 12 hours for proper night sleep statistics
-        const url = `/api/timeline?babyId=${selectedBaby.id}&startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}&extendSleepRange=true&_t=${timestamp}`;
+      // extendSleepRange=true extends the sleep query back 12 hours for proper night sleep statistics
+      const url = `/api/timeline?babyId=${selectedBaby.id}&startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}&extendSleepRange=true&_t=${timestamp}`;
 
-        // Get auth token from localStorage
-        const authToken = localStorage.getItem('authToken');
+      // Get auth token from localStorage
+      const authToken = localStorage.getItem('authToken');
 
-        const response = await fetch(url, {
-          cache: 'no-store',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': authToken ? `Bearer ${authToken}` : '',
-            'Pragma': 'no-cache',
-            'Cache-Control': 'no-cache, no-store, must-revalidate',
-            'Expires': '0',
-          },
-        });
+      const response = await fetch(url, {
+        cache: 'no-store',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': authToken ? `Bearer ${authToken}` : '',
+          'Pragma': 'no-cache',
+          'Cache-Control': 'no-cache, no-store, must-revalidate',
+          'Expires': '0',
+        },
+      });
 
-        if (response.ok) {
-          const data = await response.json();
-          if (data.success) {
-            setActivities(data.data || []);
-          } else {
-            setActivities([]);
-            setError(data.message || 'Failed to fetch activities');
-          }
+      if (response.ok) {
+        const data = await response.json();
+        if (data.success) {
+          setActivities(data.data || []);
         } else {
           setActivities([]);
-          setError('Failed to fetch activities');
+          setError(data.message || 'Failed to fetch activities');
         }
-      } catch (err) {
-        console.error('Error fetching activities:', err);
+      } else {
         setActivities([]);
-        setError('Error fetching activities');
-      } finally {
-        setIsLoading(false);
+        setError('Failed to fetch activities');
       }
-    };
-
-    fetchActivities();
+    } catch (err) {
+      console.error('Error fetching activities:', err);
+      setActivities([]);
+      setError('Error fetching activities');
+    } finally {
+      setIsLoading(false);
+    }
   }, [selectedBaby, dateRange]);
+
+  useEffect(() => {
+    void fetchActivities();
+  }, [fetchActivities]);
+
+  // Refetch settings and activities when the app returns to the foreground
+  useForegroundRefresh(() => {
+    void fetchSettings();
+    void fetchActivities();
+  });
 
   // Handle date range change from calendar
   const handleRangeChange = (from: Date | null, to: Date | null) => {  
